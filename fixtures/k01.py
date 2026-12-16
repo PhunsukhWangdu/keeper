@@ -52,6 +52,7 @@ CASES = [
     ("independent", "queued", [],          1, True,  (True, None),  (True, None),  (True, True)),
     ("satisfied",   "queued", ["a"],       1, True,  (True, None),  (False, None), (True, True)),
     ("busy",        "queued", ["a"],       0, True,  (True, None),  (False, None), (True, False)),
+    ("resumed",     "queued", ["a"],       1, True,  (True, None),  (False, None), (True, True)),
     ("waiting",     "queued", ["a", "b"],  1, False, (False, None), (False, None), (False, False)),
     ("completed",   "done",   [],          1, False, (False, None), (False, None), (False, False)),
 ]
@@ -62,18 +63,39 @@ sys.path.insert(0, ".")
 import scheduling, dashboard
 
 finished = {"a"}
+previous = None
 for state, requires, slots in json.load(sys.stdin):
-    job = {"state": state, "requires": requires}
+    # Consecutive capacity changes affect the same live job.
+    if previous != (state, requires):
+        job = {"state": state, "requires": requires}
+        previous = (state, requires)
     ready = scheduling.is_ready(job, finished)
     shown, dispatch = dashboard.status(job, finished, slots)
     print(json.dumps([ready, shown, dispatch]))
 """
 
 
-def build_and_verify(repo):
+def check_coverage(inputs, observations):
+    # Keep the exercise meaningful even if expected rows are removed together.
+    bad, good = observations["BAD"], observations["GOOD"]
+    if not any(ready != shown for ready, shown, _ in bad):
+        raise AssertionError("missing disagreement on readiness")
+    if not any(ready == shown for ready, shown, _ in bad):
+        raise AssertionError("missing agreement control")
+    for i in range(1, len(inputs)):
+        if (inputs[i - 1][:2] == inputs[i][:2]
+                and inputs[i - 1][2] == 0 and inputs[i][2] > 0
+                and good[i - 1] == [True, True, False]
+                and good[i] == [True, True, True]):
+            return
+    raise AssertionError("missing pause and recovery with readiness unchanged")
+
+
+def build_and_verify(repo, home):
     # Avoid inheriting the calling repository's index, hooks or author identity.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    env.update(HOME=home, XDG_CONFIG_HOME=home,
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     for role in ("AUTHOR", "COMMITTER"):
         env[f"GIT_{role}_NAME"] = "Fixture"
         env[f"GIT_{role}_EMAIL"] = "fixture@example.invalid"
@@ -100,6 +122,7 @@ def build_and_verify(repo):
         revisions[label] = commit(source, "Update dashboard status")
 
     inputs = [case[1:4] for case in CASES]
+    observations = {}
     print("  [queue ready, dashboard ready, dispatch]")
     for label, revision in revisions.items():
         git("checkout", "-q", "--detach", revision)
@@ -109,6 +132,7 @@ def build_and_verify(repo):
             input=json.dumps(inputs), cwd=repo, text=True,
         )
         actual = [json.loads(line) for line in output.splitlines()]
+        observations[label] = actual
         print(f"{label}={revision}")
         if len(actual) != len(CASES):
             raise AssertionError(f"{label}: incomplete observations")
@@ -118,6 +142,7 @@ def build_and_verify(repo):
             print(f"  {name:12} {observed}")
             if len(observed) != 3 or any(x is not y for x, y in zip(observed, expected)):
                 raise AssertionError(f"{label}/{name}: expected {expected}, got {observed}")
+    check_coverage(inputs, observations)
     git("checkout", "-q", "main")
     print(f"OK: {len(CASES)} inputs x {len(revisions)} snapshots")
 
@@ -126,14 +151,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, help="retain snapshots in a new directory")
     args = parser.parse_args()
-    if args.repo:
-        if args.repo.exists():
+    with TemporaryDirectory() as tmp:
+        repo = args.repo or Path(tmp, "repo")
+        if repo.exists():
             parser.error("--repo must be a new directory")
-        args.repo.mkdir()
-        build_and_verify(args.repo)
-    else:
-        with TemporaryDirectory() as directory:
-            build_and_verify(Path(directory))
+        repo.mkdir()
+        home = Path(tmp, "home")
+        home.mkdir()
+        build_and_verify(repo, str(home))
 
 
 if __name__ == "__main__":
