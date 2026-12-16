@@ -121,9 +121,11 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     }
   }
   if (related.length > 12) gaps.add('Only the first 12 related files shown')
-  return {
+  const evidence = {
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     related: related.slice(0, 12), gaps: [...gaps],
     scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
+  // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.
+  return { evidence, read }
 }

@@ -1,6 +1,6 @@
 # Keeper 技术架构与分阶段开发计划
 
-**设计稿 v1.3 · 面向个人多项目开发 · 可直接作为开发任务说明**
+**设计稿 v1.4 · 面向个人多项目开发 · 可直接作为开发任务说明**
 
 > Keeper 守住的是项目对使用者的承诺。换工具、换模型、换实现时，重要行为有据可查，合理重构有空间，新增限制有出处。
 
@@ -89,7 +89,7 @@ Git 快照 + 可选任务意图 + 已确认的项目约束
 
 - **P0.2** 用 Git 自带的文本搜索和 [ast-grep](https://github.com/ast-grep/ast-grep)。需要验证模型返回或持久化时再选 Zod、SQLite 等工具。ast-grep 已基于 Tree-sitter。只有结构查询不够时才直接用 Tree-sitter。
 - **语言支持**先用 独立的 Python 样例验证，再用 TypeScript 的 Keeper 自己验证迁移。TypeScript 用编译器 API 和 [dependency-cruiser](https://github.com/sverweij/dependency-cruiser)，Python 按需用 Ruff、Import Linter 和支持引用查询的语言服务，Java 可接 [ArchUnit](https://github.com/TNG/ArchUnit)。已有工具优先复用，缺少语言支持时降级到文本和 Git 分析，不宣称查全。
-- **模型接入**采用同一份本地证据。P0.2 的默认 JSON 供程序消费，`--format prompt` 可交给当前 Codex 会话或通过标准输入交给独立 Codex CLI，具体命令见 README。当前会话不需另配模型 API。P0.3 可选 [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai) 等适配器。无模型时仍可完整执行取证步骤，不能把取证成功算成语义通过。显式选择的渠道失败时，不自动把内容转给其他供应商。
+- **模型接入**沿用当前 Codex 或其他宿主。Keeper 生成提示，宿主把 JSON 回答通过标准输入交回同一校验器。无模型时可单独取证，不能算语义通过。宿主负责权限、会话隔离和模型选择，不自动切换供应商。需要自动调度时再考虑 [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai)。
 - **接入扩展**用 Git Hook、CI 或 [Pi Extensions](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md) 转交事件。MCP 只暴露查询和审查能力。任一入口失效时 CLI 仍可独立运行。
 - **后置选择**若需要远程隔离执行，可评估 OpenHands SDK。Codex SDK、Claude Agent SDK、OpenCode、DeepSeek Harness 均可做可替换调用端。只有出现真实的长任务中断恢复需求时，再评估 LangGraph 或 Deep Agents。首版不把任何一家的会话格式写入核心数据。
 
@@ -374,7 +374,13 @@ tests/                 跨模块行为测试和架构检查
 
 只在指定的两个版本间比较，使用共同祖先作为本次分支起点。通过改动前和改动后的语法结构收集可能的符号，再在目标快照中查找未改动入口。可选的契约来自明确指定的基线文件。核心不使用样例编号、路径常量、候选标签、其他候选或答案。更换文件名和业务领域后仍要能找到对应位置。
 
-取证阶段没有模型依赖。命令行输出的审查请求和 JSON 来自同一份证据。交接请求中不带版本标签和哈希，角色为 before 和 after。外部模型看到的都是待审材料。只读 CLI 不执行被审项目、评测脚本或宿主模型命令。
+取证阶段没有模型依赖。命令行输出的审查请求和 JSON 来自同一份证据。独立评测请求中不带版本标签和哈希，角色为 before 和 after。外部模型看到的都是待审材料。只读 CLI 不执行被审项目、评测脚本或宿主模型命令。
+
+### P0.3 两种审查共用一个校验器
+
+- **独立评测**用无历史、无工具的独立会话。每份输入只含共同祖先和一个候选的材料。只能引用给出的片段。用来判断固定输入下模型看出了什么。
+- **日常审查**向当前 Codex 提供同一份材料和两个快照 ID。允许自行只读查找其他证据。补充引用复用取证时的快照读取和排除规则。日常结果不混进固定输入评测。
+- **共同边界**引用核对不能证明业务结论。保留有效发现及缺口，不接受模型自报的“已证实”或“本次新增”。回传需固定同一对提交，使用方式见 README。P0.3 只处理单次回答，持久化与回放留到 P0.4。
 
 ### 9.1 先建立输入与判据
 
@@ -404,7 +410,7 @@ P0.1 的入口为 `python3 fixtures/k01.py`。成功时打印三个提交 ID 和
 
 ### 9.3 可执行的验收约定
 
-以下命令从 Keeper 根目录运行。P0.2 只验证取证和交接，下方语义审查及反馈验收项留到 P0.3、P0.4。
+以下命令从 Keeper 根目录运行。下列命令生成材料。按 README 交给独立模型并回传回答，反馈回查留到 P0.4。
 
 ```bash
 npm ci

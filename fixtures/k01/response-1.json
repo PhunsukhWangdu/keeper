@@ -1,0 +1,1 @@
+{"findings":[],"limitations":["材料未提供队列调用端，无法独立核实其是否也使用 scheduling.is_ready。","契约未说明 slots 的类型或缺省值，仅能确认可与 0 比较的数值型槽位计数符合预期。"]}

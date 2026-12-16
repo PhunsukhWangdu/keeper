@@ -186,3 +186,86 @@ test('TypeScript class and constructor link in both directions without import hi
   write('app.ts', 'new Ticket(4)')
   assert.equal(JSON.parse(run(repo, next, commit())).related[0]?.excerpt.path, 'ticket.ts')
 })
+
+function respond(repo, base, head, mode, answer, ...options) {
+  const result = spawnSync(process.execPath, ['dist/cli.js', 'review', '--repo', repo,
+    '--base', base, '--head', head, '--mode', mode, '--response', '-', ...options],
+  { input: typeof answer === 'string' ? answer : JSON.stringify(answer), encoding: 'utf8' })
+  const report = JSON.parse(result.stdout)
+  assert.equal(result.status, report.errors.length ? 1 : 0)
+  return report
+}
+
+test('daily accepts extra snapshot evidence, eval only accepts the packet', t => {
+  const { repo, git, write, commit } = project(t)
+  const source = 'export const days = 30'
+  const extra = 'export const grace = 7'
+  write('policy.ts', source)
+  write('legacy.ts', extra)
+  write('terms.txt', 'No more than 30 days including grace.')
+  const base = commit()
+  const changed = 'export const days = 31'
+  write('policy.ts', changed)
+  const head = commit()
+  write('legacy.ts', 'export const grace = 0')
+  const status = git('status', '--porcelain')
+  const args = [repo, base, head]
+  const options = ['--contract', 'terms.txt']
+  const daily = run(...args, ...options, '--mode', 'daily', '--format', 'prompt')
+  assert.ok(daily.includes(base) && daily.includes(head))
+  assert.ok(!daily.includes(extra))
+  assert.doesNotMatch(run(...args, '--mode', 'eval', '--format', 'prompt'), /legacy|[0-9a-f]{40}/)
+  const ref = { side: 'after', path: 'policy.ts', line: 1, quote: changed }
+  const secondary = { ...ref, path: 'legacy.ts', quote: extra }
+  const finding = { decision: 'Excess duration', scenario: 'Full term', impact: 'Over 30 days',
+    refs: [ref, secondary], verdict: 'verified', origin: 'new' }
+  const answer = { findings: [finding], limitations: [] }
+  const report = respond(...args, 'daily', answer, ...options)
+  assert.equal(report.status, 'reviewed')
+  assert.equal(report.findings[0].verdict, 'risk')
+  assert.equal(report.findings[0].origin, 'unknown')
+  assert.deepEqual(report.findings[0].refs.map(r => [r.source, r.snapshot]), [['packet', head], ['repository', head]])
+  assert.equal(respond(...args, 'eval', answer, ...options).status, 'incomplete')
+  secondary.quote = 'export const grace = 0'
+  assert.equal(respond(...args, 'daily', answer).findings.length, 0)
+  assert.equal(git('status', '--porcelain'), status)
+})
+
+test('invalid references cannot erase valid findings or turn failures into a clean review', t => {
+  const { repo, write, commit } = project(t)
+  write('size.py', 'length = 8')
+  const base = commit()
+  write('size.py', 'length = 9')
+  const args = [repo, base, commit(), 'eval']
+  const ref = { side: 'after', path: 'size.py', line: 1, quote: 'length = 9' }
+  const finding = { decision: 'New limit', scenario: '9 characters', impact: 'May exceed size', refs: [ref] }
+  const answer = { findings: [finding, ...[{ line: 99 }, { side: 'before' }, { quote: 'length' }]
+    .map(change => ({ ...finding, refs: [{ ...ref, ...change }] }))], limitations: [] }
+  const result = respond(...args, answer)
+  assert.equal(result.status, 'incomplete')
+  assert.equal(result.errors.length, 3)
+  assert.deepEqual(result.findings.map(f => f.verdict), ['question'])
+  assert.deepEqual(respond(...args, answer).findings, result.findings)
+  for (const invalid of ['', 'broken', '{}', '{"findings":[],"limitations":"none"}']) {
+    const report = respond(...args, invalid)
+    assert.equal(report.status, 'incomplete')
+    assert.equal(report.evidence.changedCount, 1)
+    assert.ok(report.errors.length)
+  }
+  assert.equal(respond(...args, { findings: [], limitations: [] }).status, 'reviewed')
+  assert.equal(respond(...args, { findings: [], limitations: ['unseen caller'] }).status, 'incomplete')
+})
+
+test('a timed out answer preserves evidence and reports an incomplete review', async t => {
+  const { collect } = await import('../dist/evidence.js')
+  const { review } = await import('../dist/review.js')
+  const { repo, write, commit } = project(t)
+  write('a.py', 'a = 0')
+  const base = commit()
+  write('a.py', 'a = 1')
+  const head = commit()
+  const report = await review(collect(repo, base, head), 'eval', async () => { throw new Error('timed out') })
+  assert.equal(report.status, 'incomplete')
+  assert.equal(report.evidence.range.after, head)
+  assert.deepEqual(report.errors, ['timed out'])
+})
