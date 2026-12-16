@@ -1,0 +1,22 @@
+{
+  "name": "keeper-review",
+  "version": "0.0.2",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "keeper": "dist/cli.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "fixture:k01": "python3 fixtures/k01.py"
+  },
+  "dependencies": {
+    "@ast-grep/lang-python": "0.0.7",
+    "@ast-grep/napi": "0.51.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}

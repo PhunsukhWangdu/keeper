@@ -1,0 +1,64 @@
+import { spawnSync } from 'node:child_process'
+
+type Entry = { mode: string; oid: string }
+
+export function repository(cwd: string) {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' }
+  // A caller (including a hook) may be running in a different repository.
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[key]
+
+  function git(args: string[], allowNoMatch = false) {
+    const result = spawnSync('git', ['--no-pager', '--no-replace-objects', ...args], {
+      cwd, env, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 30_000,
+    })
+    if (result.error) throw result.error
+    if (allowNoMatch && result.status === 1 && !result.stderr) return ''
+    if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`)
+    return result.stdout
+  }
+
+  function resolve(ref: string) {
+    if (!ref || ref.startsWith('-')) throw new Error('Expected a Git revision')
+    const id = git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim()
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id)) throw new Error('Invalid commit ID')
+    return id
+  }
+
+  function range(baseRef: string, headRef: string) {
+    const base = resolve(baseRef), head = resolve(headRef)
+    const bases = git(['merge-base', '--all', base, head], true).trim()
+    if (!bases || bases.includes('\n')) throw new Error('No unique merge base. Check history or shallow clone.')
+    return { base, before: bases, after: head }
+  }
+
+  function tree(commit: string) {
+    const files = new Map<string, Entry>()
+    for (const line of git(['ls-tree', '--full-tree', '-rz', commit]).split('\0')) {
+      if (!line) continue
+      const tab = line.indexOf('\t')
+      const [mode, , oid] = line.slice(0, tab).split(' ')
+      const path = line.slice(tab + 1)
+      if (path.includes('\uFFFD')) throw new Error('Unsupported Git path encoding')
+      files.set(path, { mode, oid })
+    }
+    return files
+  }
+
+  function search(commit: string, names: string[]) {
+    if (!names.length) return []
+    const matches = git(['grep', '-IlzF', '--no-textconv', '--full-name',
+      ...names.flatMap(name => ['-e', name]), commit, '--'], true)
+    return matches.split('\0').filter(Boolean).map(value => value.slice(commit.length + 1))
+  }
+
+  function read(entry: Entry) {
+    if (!entry.mode.startsWith('100')) return { skip: 'symlink or submodule' }
+    if (Number(git(['cat-file', '-s', entry.oid])) > 128 * 1024) return { skip: 'over 128 KiB' }
+    const text = git(['cat-file', 'blob', entry.oid])
+    if (text.includes('\0') || text.includes('\uFFFD')) return { skip: 'binary or invalid UTF-8' }
+    return { text }
+  }
+
+  return { range, tree, search, read }
+}
