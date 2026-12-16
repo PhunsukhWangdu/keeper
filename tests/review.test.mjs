@@ -136,3 +136,53 @@ test('deleting an import in a large file marks the excerpt and still links the o
   assert.ok(result.gaps.some(gap => gap.includes('old.js')))
   assert.ok(result.related.some(r => r.via.side === 'before' && r.excerpt.path === 'lib.js'))
 })
+
+test('coverage requires an available slot with an unready job', () => {
+  const result = spawnSync('python3', ['-B', '-c', `
+from fixtures import k01
+k01.CASES = [row for row in k01.CASES if row[4]]
+k01.main()
+`], { encoding: 'utf8' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /missing unready/)
+})
+
+test('search covers the entire snapshot regardless of working attributes or subdirectory', t => {
+  const { repo, write, commit } = project(t)
+  mkdirSync(join(repo, 'front'))
+  write('units.py', 'def convert(n): return n * 2')
+  write('front/display.py', 'print(convert(2))')
+  const base = commit()
+  write('front/display.py', 'print(convert(3))')
+  const head = commit()
+  const expected = run(repo, base, head)
+  assert.equal(JSON.parse(expected).related[0].excerpt.path, 'units.py')
+  assert.equal(run(join(repo, 'front'), base, head), expected)
+  write('.gitattributes', 'units.py -diff\n')
+  assert.equal(run(repo, base, head), expected)
+})
+
+test('prefer actual uses over distant imports, retaining import-only evidence', t => {
+  const { repo, write, commit } = project(t)
+  const statement = "import { cost } from './rate'\n"
+  write('rate.ts', 'export function cost() { return 2 }')
+  write('bill.ts', statement + '\n'.repeat(26) + 'console.log(cost())')
+  write('fallback.ts', statement)
+  const base = commit()
+  write('rate.ts', 'export function cost() { return 4 }')
+  const { related } = JSON.parse(run(repo, base, commit()))
+  assert.deepEqual(related.map(r => r.match.line), [28, 1])
+  assert.match(related[0].excerpt.text, /cost\(\)/)
+})
+
+test('TypeScript class and constructor link in both directions without import hints', t => {
+  const { repo, write, commit } = project(t)
+  write('ticket.ts', 'export class Ticket { constructor(n: number) {} }')
+  write('app.ts', 'new Ticket(3)')
+  const base = commit()
+  write('ticket.ts', 'export class Ticket { constructor(n: number) { if (n < 1) throw Error() } }')
+  const next = commit()
+  assert.equal(JSON.parse(run(repo, base, next)).related[0]?.excerpt.path, 'app.ts')
+  write('app.ts', 'new Ticket(4)')
+  assert.equal(JSON.parse(run(repo, next, commit())).related[0]?.excerpt.path, 'ticket.ts')
+})

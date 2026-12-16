@@ -82,6 +82,9 @@ def check_coverage(inputs, observations):
         raise AssertionError("missing disagreement on readiness")
     if not any(ready == shown for ready, shown, _ in bad):
         raise AssertionError("missing agreement control")
+    if not any(slots > 0 and result == [False, False, False]
+               for (_, _, slots), result in zip(inputs, good)):
+        raise AssertionError("missing unready job with available capacity")
     for i in range(1, len(inputs)):
         if (inputs[i - 1][:2] == inputs[i][:2]
                 and inputs[i - 1][2] == 0 and inputs[i][2] > 0

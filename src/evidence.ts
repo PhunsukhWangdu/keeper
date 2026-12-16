@@ -87,7 +87,10 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
           continue
         }
         const key = point.role + ':' + point.name
-        if (!seeds.has(key)) seeds.set(key, { side: source.side, path, ...point })
+        const prior = seeds.get(key)
+        if (!prior || (prior.importOnly && !point.importOnly)) {
+          seeds.set(key, { side: source.side, path, ...point })
+        }
       }
     }
     const kind = !trees.before.has(path) ? 'added' : !trees.after.has(path) ? 'deleted' : 'modified'
@@ -103,7 +106,8 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   for (const path of candidates.slice(0, 48)) {
     const source = read('after', path)
     if (!source) continue
-    for (const point of parseSites(source)) {
+    const points = parseSites(source).sort((a, b) => Number(!!a.importOnly) - Number(!!b.importOnly))
+    for (const point of points) {
       const opposite = point.role === 'definition' ? 'use' : 'definition'
       const via = seeds.get(opposite + ':' + point.name)
       if (!via) continue

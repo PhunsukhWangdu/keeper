@@ -6,7 +6,7 @@ export function repository(cwd: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' }
   // A caller (including a hook) may be running in a different repository.
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
-    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[key]
+    'GIT_LITERAL_PATHSPECS', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[key]
 
   function git(args: string[], allowNoMatch = false) {
     const result = spawnSync('git', ['--no-pager', '--no-replace-objects', ...args], {
@@ -47,8 +47,9 @@ export function repository(cwd: string) {
 
   function search(commit: string, names: string[]) {
     if (!names.length) return []
-    const matches = git(['grep', '-IlzF', '--no-textconv', '--full-name',
-      ...names.flatMap(name => ['-e', name]), commit, '--'], true)
+    // Ignore working-tree diff attributes. read() checks the actual blob for binary data.
+    const matches = git(['grep', '-alzF', '--no-textconv', '--full-name',
+      ...names.flatMap(name => ['-e', name]), commit, '--', ':/'], true)
     return matches.split('\0').filter(Boolean).map(value => value.slice(commit.length + 1))
   }
 

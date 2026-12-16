@@ -8,7 +8,7 @@ const languages: Record<string, string> = {
 }
 let registered = false
 
-export type Site = { name: string; role: 'definition' | 'use'; line: number }
+export type Site = { name: string; role: 'definition' | 'use'; line: number; importOnly?: true }
 
 export function language(path: string) {
   return languages[extname(path)]
@@ -26,6 +26,7 @@ export function sites(lang: string, text: string): Site[] {
     'variable_declarator', 'class_definition', 'class_declaration']
   const result: Site[] = []
   const kinds = lang === 'python' ? ['identifier'] : ['identifier', 'property_identifier']
+  if (lang === Lang.TypeScript || lang === Lang.Tsx) kinds.push('type_identifier')
   const nodes = root.findAll({ rule: { any: kinds.map(kind => ({ kind })) } })
   for (const node of nodes) {
     const parent = node.parent()
@@ -33,11 +34,13 @@ export function sites(lang: string, text: string): Site[] {
     const kind = String(parent.kind())
     const definition = definitions.includes(kind) && parent.field('name')?.id() === node.id()
     const called = ['call', 'call_expression'].includes(kind) && parent.field('function')?.id() === node.id()
+    const constructed = kind === 'new_expression' && parent.field('constructor')?.id() === node.id()
     const imported = ['import_specifier', 'import_clause', 'dotted_name'].includes(kind)
     const member = (kind === 'attribute' && parent.field('attribute')?.id() === node.id())
       || (kind === 'member_expression' && parent.field('property')?.id() === node.id())
-    if (definition || called || imported || member) {
-      result.push({ name: node.text(), role: definition ? 'definition' : 'use', line: node.range().start.line + 1 })
+    if (definition || called || constructed || imported || member) {
+      result.push({ name: node.text(), role: definition ? 'definition' : 'use', line: node.range().start.line + 1,
+        ...(imported && { importOnly: true }) })
     }
   }
   return result
