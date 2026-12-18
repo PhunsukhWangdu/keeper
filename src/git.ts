@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+import { resolve as absolute } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 type Entry = { mode: string; oid: string }
@@ -61,5 +63,11 @@ export function repository(cwd: string) {
     return { text }
   }
 
-  return { range, tree, search, read }
+  function project() {
+    const root = realpathSync(git(['rev-parse', '--show-toplevel']).trimEnd())
+    const common = realpathSync(absolute(cwd, git(['rev-parse', '--git-common-dir']).trimEnd()))
+    return { root, common }
+  }
+
+  return { range, tree, search, read, project }
 }

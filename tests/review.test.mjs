@@ -1,9 +1,13 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+
+const home = mkdtempSync(join(tmpdir(), 'keeper data-'))
+process.env.KEEPER_HOME = home
+after(() => rmSync(home, { recursive: true, force: true }))
 
 function temp(t) {
   const path = mkdtempSync(join(tmpdir(), 'keeper test-'))
@@ -187,10 +191,18 @@ test('TypeScript class and constructor link in both directions without import hi
   assert.equal(JSON.parse(run(repo, next, commit())).related[0]?.excerpt.path, 'ticket.ts')
 })
 
+function cli(repo, args, input) {
+  return spawnSync(process.execPath, ['dist/cli.js', ...args, '--repo', repo],
+    { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8' })
+}
+
+function requestId(prompt) {
+  return prompt.match(/"requestId":"([a-f0-9-]+)"/)[1]
+}
+
 function respond(repo, base, head, mode, answer, ...options) {
-  const result = spawnSync(process.execPath, ['dist/cli.js', 'review', '--repo', repo,
-    '--base', base, '--head', head, '--mode', mode, '--response', '-', ...options],
-  { input: typeof answer === 'string' ? answer : JSON.stringify(answer), encoding: 'utf8' })
+  const id = requestId(run(repo, base, head, '--mode', mode, '--format', 'prompt', ...options))
+  const result = cli(repo, ['answer', id], typeof answer === 'string' ? answer : { ...answer, requestId: id })
   const report = JSON.parse(result.stdout)
   assert.equal(result.status, report.errors.length ? 1 : 0)
   return report
@@ -258,15 +270,16 @@ test('invalid references cannot erase valid findings or turn failures into a cle
 
 test('a timed out answer preserves evidence and reports an incomplete review', async t => {
   const { collect } = await import('../dist/evidence.js')
-  const { review } = await import('../dist/review.js')
+  const { review, prepare } = await import('../dist/review.js')
   const { repo, write, commit } = project(t)
   write('a.py', 'a = 0')
   const base = commit()
   write('a.py', 'a = 1')
   const head = commit()
-  const report = await review(collect(repo, base, head), 'eval', async () => { throw new Error('timed out') })
+  const { request } = prepare(collect(repo, base, head).evidence, 'eval')
+  const report = await review(repo, request, async () => { throw new Error('timed out') })
   assert.equal(report.status, 'incomplete')
-  assert.equal(report.evidence.range.after, head)
+  assert.equal(request.evidence.range.after, head)
   assert.deepEqual(report.errors, ['timed out'])
 })
 
@@ -295,4 +308,69 @@ test('bad fields preserve sibling items and a contract needs an actual before ci
     assert.match(result.errors[0], /limitations/)
   }
   assert.deepEqual(check({ findings: null, limitations: ['not run'] }).limitations, ['not run'])
+})
+
+test('an empty answer belongs to one request, even when a branch moves or input is replayed', t => {
+  const { repo, git, write, commit } = project(t)
+  write('index.js', 'export const value = 0')
+  const base = commit()
+  write('index.js', 'export const value = 1')
+  const head = commit()
+  const begin = (mode = 'eval') => requestId(run(repo, base, 'main', '--mode', mode, '--format', 'prompt'))
+  const a = begin(), b = begin(), daily = begin('daily')
+  const answer = { requestId: a, findings: [], limitations: [] }
+  write('index.js', 'export const value = 2')
+  commit()
+  const status = git('status', '--porcelain')
+  const index = readFileSync(join(repo, '.git/index'))
+  for (const wrong of [b, daily, begin()]) {
+    const rejected = cli(repo, ['answer', wrong], answer)
+    assert.equal(rejected.status, 1)
+    assert.match(rejected.stdout, /mismatched requestId/)
+    assert.equal(JSON.parse(cli(repo, ['report', wrong]).stdout).status, 'pending')
+  }
+  assert.equal(cli(repo, ['answer', a], { findings: [], limitations: [] }).status, 1)
+  const accepted = JSON.parse(cli(repo, ['answer', a], answer).stdout)
+  assert.equal(accepted.status, 'reviewed')
+  assert.equal(accepted.evidence.range.after, head)
+  assert.equal(cli(repo, ['answer', a], answer).status, 1)
+  assert.equal(cli(repo, ['feedback', a, 'confirmed', '--finding', 'F1']).status, 1)
+  const note = 'Missed index.js:1'
+  assert.equal(cli(repo, ['feedback', a, 'missed', '--note', note]).status, 0)
+  const saved = JSON.parse(cli(repo, ['report', a]).stdout)
+  assert.equal(saved.feedback[0].note, note)
+  assert.equal(saved.findings.length, 0)
+  assert.match(cli(repo, ['report', a, '--format', 'markdown']).stdout, /Missed index.js:1/)
+  const fresh = requestId(cli(repo, ['replay', a]).stdout)
+  assert.notEqual(fresh, a)
+  assert.equal(cli(repo, ['answer', fresh], answer).status, 1)
+  const copy = JSON.parse(cli(repo, ['report', fresh]).stdout)
+  assert.equal(copy.digest, saved.digest)
+  assert.equal(copy.replayOf, a)
+  assert.deepEqual(copy.feedback, [])
+  assert.equal(cli(project(t).repo, ['report', a]).status, 1)
+  assert.deepEqual(readFileSync(join(repo, '.git/index')), index)
+  assert.equal(git('status', '--porcelain'), status)
+})
+
+test('historical answers as simulated inputs: reports agree and feedback cannot edit a verdict', t => {
+  const repo = join(temp(t), 'snapshots')
+  execFileSync('python3', ['fixtures/k01.py', '--repo', repo])
+  for (const i of [0, 1]) {
+    const frozen = JSON.parse(readFileSync(`fixtures/k01/response-${i}.json`, 'utf8'))
+    const result = respond(repo, 'main', 'variant-' + i, 'eval', frozen, '--contract', 'README.md')
+    assert.equal(result.findings.length, 1 - i)
+    assert.equal(result.status, 'incomplete')
+    assert.deepEqual(result.errors, [])
+    const { id } = result
+    assert.deepEqual(JSON.parse(cli(repo, ['report', id]).stdout), result)
+    if (!i) {
+      assert.equal(result.findings[0].refs.length, 5)
+      assert.equal(cli(repo, ['feedback', id, 'confirmed', '--finding', 'F1']).status, 0)
+      assert.deepEqual(JSON.parse(cli(repo, ['report', id]).stdout).findings, result.findings)
+    }
+    const md = cli(repo, ['report', id, '--format', 'markdown']).stdout
+    for (const text of [id, ...result.limitations, ...result.findings.map(f => f.decision),
+      ...result.findings.flatMap(f => f.refs.map(r => r.path + ':' + r.line))]) assert.ok(md.includes(text))
+  }
 })

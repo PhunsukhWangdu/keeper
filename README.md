@@ -2,7 +2,7 @@
 
 跨项目代码审查工具，正在开发中。[架构与分阶段计划](Keeper.md) 记录设计与范围。
 
-## P0.3 · 用当前模型审查两个 Git 版本
+## P0.4 · 审查、报告与回放
 
 Keeper 能从修改前后的代码找出可能相关的未改动函数，输出位置、片段和缺口。取证全程在本地执行，无需 Pi、模型 API 或登录。模型负责判断，Keeper 校验引用。当前没有自动改码、合并门禁或学习流程。
 
@@ -22,34 +22,51 @@ node dist/cli.js review --repo "$sample" --base main --head variant-0 --contract
 
 ### 日常用当前 Codex 审查
 
-把下面这段交给能读取两个目录的 Codex。用实际路径和分支替换示例。没有可信业务约束就省略 `--contract`。
+把下面一段发给能访问两个目录的 Codex，替换路径和分支。
 
-> 请先在项目里把 origin/main 和 HEAD 解析成固定提交 ID。运行 `node /path/to/keeper/dist/cli.js review --repo /path/to/project --base 基线ID --head 目标ID --mode daily --format prompt`。根据输出自行追查相关入口、测试、反例，限定在两个快照内，只读，不执行项目代码。把自己的 JSON 回答用标准输入交回同一条命令，将 `--format prompt` 换成 `--response -`，保持其他参数不变。用大白话告诉我风险、依据和还没查清的地方。不要修改项目。
+> 运行 `node /path/to/keeper/dist/cli.js review --repo /path/to/project --base origin/main --head HEAD --mode daily --format prompt`。记下本次 requestId。按提示自主查找遗漏的入口、测试和反例，只读指定的两个快照。把回答 JSON 连同原 requestId 通过标准输入交给 `node /path/to/keeper/dist/cli.js answer 本次编号 --repo /path/to/project --format markdown`。不要改项目或执行其中的脚本。先用大白话总结影响和盲区，再附证据。
 
-日常模式里，Keeper 给线索，Codex 可以自己查得更深。额外引用也按快照核对，标为 `repository`。宿主需要有仓库读取权限。Keeper 不会启动新的模型进程，不需要另装 Codex CLI 或配置模型 API。
+`daily` 允许引用自己找到的额外代码，Keeper 仍按原快照核对，标记为 `repository`。宿主提供读仓库权限。无需另装 Codex CLI、配置模型 API 或启动第二个模型。
 
-### 独立评测
+### 独立评测和回传
 
-每次只把一份提示交给一个没看过答案、没有仓库和工具权限的会话。两份样例用两个不同会话。不要交出生成命令、本页、脚本或预期。宿主负责隔离，Keeper 无法从回答证明会话没看过其他内容。
-
-以下 Bash 示例沿用上面的合成仓库。先把分支固定为提交 ID，避免两次命令之间分支移动。
+`eval` 是输出提示的默认模式。只把一份提示交给一个无历史、无工具的会话。不要附上生成命令、本页、脚本、其他候选或预期答案。隔离由宿主负责。用上面的合成仓库试跑，以下为 Bash 示例。
 
 ```bash
-base=$(git -C "$sample" rev-parse main)
-head=$(git -C "$sample" rev-parse variant-0)
-args=(review --repo "$sample" --base "$base" --head "$head" --contract README.md --mode eval)
-node dist/cli.js "${args[@]}" --format prompt
-# 将独立会话的原始 JSON 存到项目外，再执行下一行
-node dist/cli.js "${args[@]}" --response - < /path/to/answer.json
+keeper=(node dist/cli.js --repo "$sample")
+"${keeper[@]}" review --base main --head variant-0 --contract README.md --mode eval --format prompt
+"${keeper[@]}" runs   # 只给操作者看。找到刚才提示中的 requestId
 ```
 
-换成 `variant-1` 后重建参数，重新生成提示并单独审查。`eval` 只接受材料里看得见的行。为兼容旧用法，单独输出提示默认用 `eval`。回传时必须指定模式，沿用原提交、契约和模式。P0.3 没有会话存储，无法识别拿错但碰巧能对上引用的回答。
+把模型返回的**原始** JSON 保存到项目外。将下方编号替换成刚才记下的请求编号，不要从待验回答中自动挑选目标。即使没有发现也必须带原编号。
+
+```bash
+id='刚才的请求编号'
+"${keeper[@]}" answer "$id" < /path/to/answer.json
+"${keeper[@]}" report "$id" --format markdown
+"${keeper[@]}" report "$id" --format json
+"${keeper[@]}" feedback "$id" confirmed --finding F1 --note '已复现'
+# 若另有漏报，直接挂在这次审查上，零发现也能用
+"${keeper[@]}" feedback "$id" missed --note '遗漏文件、位置、可达输入、预期和实际结果'
+"${keeper[@]}" replay "$id"  # 用相同材料生成新请求，保留原报告
+```
+
+- 每次输出提示都会生成独立编号，绑定基线、共同祖先、目标、模式、契约、Keeper 版本和材料摘要。回传只认已保存的请求。分支移动后仍按原提交核对，不把旧结论套到最新代码上。重跑新提交需重新 review。
+- 原来的 `review --response -` 已停用。无编号、错号、无法解析或超时的输入返回错误，不占用原请求。编号匹配的回答只接收一次，包括有局部错误的回答。重试已入库的回答请用 `replay`。编号可防串用，不能证明模型身份或防止人为替换编号。
+- `report` 查看已存结果，不调用模型。`replay` 从 Git 重建材料，核对摘要后发新编号。缺少原提交、材料或检查版本不一致时停止回放，旧报告仍可读。
+- 反馈类型包括确认 `confirmed`、误报 `false-positive`、合理例外 `exception` 和漏报 `missed`。前三种需要本次报告中的发现编号。反馈按时间追加，不修改原结论或自动更新规则。
 
 ### 怎么看结果
 
-- 核对每条引用的快照、路径、行号和整行原文，忽略行首尾空白。引用正确只说明代码存在。模型没有“已证实”权限。同时引用基线契约原文和另一文件中的冲突位置时最多列为风险，缺少任一依据时列为待确认。条款是否适用仍需复核。是否为本次新增暂记为未知。
-- `reviewed` 表示回答已处理，零发现不代表通过。`incomplete` 表示材料截断、存在缺口、模型保留意见或处理失败。看 `evidence.gaps`、`clipped`、`limitations` 和 `errors`。有效发现会保留。
-- 无效引用、格式错误、标准输入超过 1,048,576 个 UTF-16 码元或 120 秒未读完会返回非零退出码。它只表示输入处理失败，不按发现数量拦截提交。`responseWaitAndCheckMs` 仅统计等待标准输入及校验的时间。模型用时、费用、权限与隔离由宿主掌握。
+- `pending` 表示等待回答。`reviewed` 表示回答已处理，零发现不代表通过。`incomplete` 表示有截断、证据缺口、模型保留意见或处理错误。查看 `evidence.gaps`、`clipped`、`limitations` 和 `errors`。单条错误不会清空其他有效内容。
+- 核对每条引用的快照、路径、行号与整行原文，忽略首尾空白。只有同时引用基线契约原文和另一文件的冲突位置才列为风险，缺少依据时列为待确认。条款是否相关仍需复核，模型不能自行判定“已证实”或“本次新增”。
+- 回传输入限制为 120 秒、1,048,576 个 UTF-16 码元。校验错误非零退出，发现数量不触发门禁。`responseWaitAndCheckMs` 统计本地重建、等待和校验时间。可在 answer 时用 `--model 名称` 记录宿主声明，默认未知。无法推算模型推理时间或费用。
+
+### 数据存在哪里
+
+仅查看取证 JSON 不建库。输出提示后，运行和反馈保存在用户本地 `~/.keeper` 下的 SQLite，使用 Node 内置模块。可用 `KEEPER_HOME` 指定固定的仓库外私有目录。按 Git 公共目录的真实路径区分项目，同仓库的子目录和工作树共享历史。移动仓库或另行克隆会使用不同记录。
+
+保存材料摘要、片段位置、判定、所引用的代码行、缺口和反馈，不存整段提示、完整源文件或原始对话。引用和反馈可能含敏感信息，数据库请留在本地。记录能证明提示里放了什么，不能证明模型看完了什么。
 
 ### 输出及边界
 
@@ -104,12 +121,6 @@ git -C "$sample" diff main variant-1
 
 Keeper 0.0.3 使用两个无对话历史的云端 Codex 会话，每个会话只拿到一份 `eval` 提示，要求不调用工具。由宿主转交，未使用 Codex CLI。服务没有提供可独立核验的模型构建号、单次推理耗时和费用。两份回答保留在评测侧，产品不会加载它们。
 
-```bash
-# 沿用上面的合成仓库，在 Keeper 根目录执行。仅回放已收集的回答，不调用模型。
-for i in 0 1; do
-  node dist/cli.js review --repo "$sample" --base main --head "variant-$i" \
-    --contract README.md --mode eval --response - < "fixtures/k01/response-$i.json"
-done
-```
+历史回答没有请求编号，不能作为新回答提交。`npm test` 会在隔离的临时目录将它们作为模拟输入，核对引用、报告与反馈，不调用模型，也不产生新的盲测结果。
 
 第一份找到一个冲突，五条引用都对得上。第二份没有报告冲突。两份回答都指出了材料的局限，因此均为 `incomplete`，且 `errors` 为空。这里只验证这对合成样例，不能推算真实项目的准确率。

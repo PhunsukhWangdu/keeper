@@ -1,9 +1,18 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { collect } from './evidence.js'
-import { review, prompt } from './review.js'
+import { feedback, prepare, replay, review } from './review.js'
+import { openStore } from './store.js'
+import { report } from './report.js'
 
-const usage = 'keeper review --base REV --head REV [--repo DIR] [--contract PATH] [--mode eval|daily] [--format json|prompt | --response -]'
+const usage = `keeper <command> [--repo DIR]
+  review --base REV --head REV [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  answer RUN [--model NAME] [--format json|markdown] < answer.json
+  report RUN [--format json|markdown]
+  replay RUN
+  feedback RUN missed --note TEXT
+  feedback RUN confirmed|false-positive|exception --finding F1 [--note TEXT]
+  runs`
 
 async function response() {
   const timer = setTimeout(() => process.stdin.destroy(new Error('response timed out')), 120_000)
@@ -23,27 +32,62 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      base: { type: 'string' }, head: { type: 'string' },
-      repo: { type: 'string', default: '.' }, contract: { type: 'string' },
-      mode: { type: 'string' }, response: { type: 'string' },
-      format: { type: 'string' }, help: { type: 'boolean' },
+      repo: { type: 'string', default: '.' }, help: { type: 'boolean' },
+      base: { type: 'string' }, head: { type: 'string' }, contract: { type: 'string' },
+      mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
+      finding: { type: 'string' }, note: { type: 'string' },
     },
   })
   if (values.help) return console.log(usage)
-  const { base, head, repo, format, contract, mode = 'eval' } = values
-  if (positionals.length !== 1 || positionals[0] !== 'review' || !base || !head ||
-      (mode !== 'eval' && mode !== 'daily') || (format !== undefined && !['json', 'prompt'].includes(format)) ||
-      (values.response !== undefined && (values.response !== '-' || format !== undefined || !values.mode))) {
+  const [command, id, kind] = positionals
+  const { repo, base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
+  const options = new Map([
+    ['review', ['base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
+    ['report', ['format']], ['replay', []], ['feedback', ['finding', 'note']], ['runs', []],
+  ])
+  const allowed = options.get(command)
+  const count = command === 'feedback' ? 3 : ['runs', 'review'].includes(command) ? 1 : 2
+  if (!allowed || positionals.length !== count || Object.keys(values).some(k => k !== 'repo' && !allowed.includes(k))) {
     throw new Error(usage)
   }
-  const context = collect(repo, base, head, contract)
-  const { evidence } = context
-  if (format === 'prompt') return console.log(prompt(evidence, mode))
-  if (!values.response) return console.log(JSON.stringify(evidence, null, 2))
 
-  const result = await review(context, mode, response)
-  if (result.errors.length) process.exitCode = 1
-  console.log(JSON.stringify(result, null, 2))
+  if (command === 'review') {
+    if (!base || !head || (mode !== 'eval' && mode !== 'daily') || !['json', 'prompt'].includes(format)) {
+      throw new Error(usage)
+    }
+    const { evidence } = collect(repo, base, head, contract)
+    if (format === 'json') return console.log(JSON.stringify(evidence, null, 2))
+    const { request, text } = prepare(evidence, mode)
+    const store = openStore(repo)
+    try { store.save(request) } finally { store.close() }
+    return console.log(text)
+  }
+
+  if (!['json', 'markdown'].includes(format)) throw new Error(usage)
+  const store = openStore(repo)
+  try {
+    if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
+    const run = store.load(id)
+    if (command === 'replay') {
+      const next = replay(repo, run.request)
+      store.save(next.request)
+      return console.log(next.text)
+    }
+    if (command === 'answer') {
+      if (run.result) throw new Error('Already answered. Replay to start a fresh run.')
+      const result = await review(repo, run.request, response, model)
+      if (result.bound) store.finish(result)
+      if (result.errors.length) process.exitCode = 1
+      return console.log(report({ ...run, result }, format))
+    }
+    if (command === 'feedback') {
+      store.add(id, feedback(run.result, kind, finding, note))
+      return console.log(JSON.stringify(store.load(id).feedback))
+    }
+    console.log(report(run, format))
+  } finally {
+    store.close()
+  }
 }
 
 main().catch(error => {

@@ -1,0 +1,37 @@
+import type { Run } from './store.js'
+
+export function report({ request, result, feedback }: Run, format = 'json') {
+  const data = { ...request, status: 'pending', ...result, feedback }
+  if (format === 'json') return JSON.stringify(data, null, 2)
+  const { evidence, mode, id, version, digest, createdAt } = request
+  const { range, contract, gaps, changes, related } = evidence
+  const lines = [`# Keeper 审查 · ${data.status}`, '', `运行 ${id} · ${mode} · v${version} · ${createdAt}`]
+  if (request.replayOf) lines.push('', '回放自 ' + request.replayOf)
+  // Render arbitrary file names, quotes, feedback and model text as inert literal blocks.
+  function literal(text: string) {
+    lines.push('', text.split(/\r\n?|\n/).map(s => '    ' + s).join('\n'), '')
+  }
+  if (!result) lines.push('', '等待回答，尚无结论。')
+  else {
+    if (!result.bound) lines.push('', '本次回答未能绑定，原请求仍等待有效回答。')
+    if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
+    for (const f of result.findings) {
+      lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · 是否新增未知`)
+      literal([f.decision, '触发条件　' + f.scenario, '影响　' + f.impact,
+        ...f.refs.map(r => `${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))
+    }
+    literal(`模型（宿主声明） ${result.model ?? '未知'} · 回传处理 ${result.responseWaitAndCheckMs} ms · ${result.finishedAt}`)
+  }
+  lines.push('## 范围与缺口')
+  literal([`请求基线 ${range.base}`, `before ${range.before}`, `after  ${range.after}`, `摘要 ${digest}`,
+    `变更文件 ${changes.length}/${evidence.changedCount}`, `契约 ${contract?.path ?? '未提供'}`,
+    ...changes.flatMap(c => c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)),
+    ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
+    ...gaps.map(g => '取证缺口　' + g), ...(result?.limitations ?? []).map(s => '未验证　' + s),
+    ...(result?.errors ?? []).map(s => '错误　' + s)].join('\n'))
+  if (feedback.length) {
+    lines.push('## 反馈')
+    for (const f of feedback) literal(`${f.at} ${f.kind} ${f.finding ?? id} ${f.note}`)
+  }
+  return lines.join('\n')
+}
