@@ -222,7 +222,7 @@ test('daily accepts extra snapshot evidence, eval only accepts the packet', t =>
   const answer = { findings: [finding], limitations: [] }
   const report = respond(...args, 'daily', answer, ...options)
   assert.equal(report.status, 'reviewed')
-  assert.equal(report.findings[0].verdict, 'risk')
+  assert.equal(report.findings[0].verdict, 'question') // no clause cited
   assert.equal(report.findings[0].origin, 'unknown')
   assert.deepEqual(report.findings[0].refs.map(r => [r.source, r.snapshot]), [['packet', head], ['repository', head]])
   assert.equal(respond(...args, 'eval', answer, ...options).status, 'incomplete')
@@ -268,4 +268,31 @@ test('a timed out answer preserves evidence and reports an incomplete review', a
   assert.equal(report.status, 'incomplete')
   assert.equal(report.evidence.range.after, head)
   assert.deepEqual(report.errors, ['timed out'])
+})
+
+test('bad fields preserve sibling items and a contract needs an actual before citation', t => {
+  const { repo, write, commit } = project(t)
+  write('limit.py', 'limit = 1')
+  write('policy.md', 'Limit must stay below 3')
+  write('other.md', 'Reports must include a date')
+  write('blank.md', '  ')
+  const base = commit()
+  write('limit.py', 'limit = 3')
+  const head = commit()
+  const code = { side: 'after', path: 'limit.py', line: 1, quote: 'limit = 3' }
+  const rule = { side: 'before', path: 'policy.md', line: 1, quote: 'Limit must stay below 3' }
+  const finding = { decision: 'Limit exceeded', scenario: 'Default limit', impact: 'Allows three', refs: [code] }
+  const check = (answer, path = 'policy.md') => respond(repo, base, head, 'eval', answer, '--contract', path)
+  for (const path of ['blank.md', 'other.md', 'policy.md']) {
+    assert.equal(check({ findings: [finding], limitations: [] }, path).findings[0].verdict, 'question')
+  }
+  finding.refs.push(rule)
+  for (const limitations of [undefined, ['first', null, 'last']]) {
+    const result = check({ findings: [finding], limitations })
+    assert.equal(result.status, 'incomplete')
+    assert.equal(result.findings[0].verdict, 'risk')
+    assert.deepEqual(result.limitations, limitations ? ['first', 'last'] : [])
+    assert.match(result.errors[0], /limitations/)
+  }
+  assert.deepEqual(check({ findings: null, limitations: ['not run'] }).limitations, ['not run'])
 })
