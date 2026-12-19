@@ -21,10 +21,11 @@ export function preferences(db: DatabaseSync, load: (id:string)=>{request:Reques
       group.push({id:request.id,answers:result.findings})
       groups.set(request.digest, group)
     }
-    type Item = {left:string;right:string;disagree:boolean}
+    type Item = {left:string;right:string}
     const selected = new Map<boolean, Item>()
     const seen = new Map<boolean, number>()
-    const exists = db.prepare('SELECT id FROM comparisons WHERE choice IS NOT NULL AND ((a=? AND b=?) OR (a=? AND b=?))')
+    const pair = '(a=? AND b=?) OR (a=? AND b=?)'
+    const exists = db.prepare('SELECT id FROM comparisons WHERE choice IS NOT NULL AND (' + pair + ')')
     // Compare consecutive runs, sampling one disagreement and one control without quadratic pairing.
     for (const group of groups.values()) for (let i=1;i<group.length;i++) {
       const prev = group[i-1], next = group[i]
@@ -32,19 +33,19 @@ export function preferences(db: DatabaseSync, load: (id:string)=>{request:Reques
       const disagree = signature(prev.answers) !== signature(next.answers)
       const count = (seen.get(disagree) ?? 0)+1
       seen.set(disagree,count)
-      if (!randomInt(count)) selected.set(disagree,{ left:prev.id,right:next.id,disagree })
+      if (!randomInt(count)) selected.set(disagree,{ left:prev.id,right:next.id })
     }
     return [true,false].flatMap(key=>{
       const item = selected.get(key)
       if (!item) return []
       const { left,right } = item
-      let row = db.prepare('SELECT * FROM comparisons WHERE (a=? AND b=?) OR (b=? AND a=?)').get(left,right,right,left)
-      if (!row) {
-        const [a,b] = randomInt(2) ? [left,right] : [right,left]
-        const id = randomUUID()
-        db.prepare('INSERT INTO comparisons(id,a,b) VALUES(?,?,?)').run(id,a,b)
-        row = {id,a,b}
-      }
+      const [a,b] = randomInt(2) ? [left,right] : [right,left]
+      // The lookup and insert are one write, including when another sampler reversed the order.
+      const values = [left,right,right,left]
+      db.prepare('INSERT INTO comparisons(id,a,b) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM comparisons WHERE '
+        + pair + ')').run(randomUUID(),a,b,...values)
+      const row = db.prepare('SELECT * FROM comparisons WHERE ' + pair).get(...values)
+      if (!row || row.choice !== null) return []
       const A = blind(load(String(row.a)).result!.findings), B = blind(load(String(row.b)).result!.findings)
       const facts = B.flatMap(f=>f.refs).map(r=>JSON.stringify(r))
       const shared = A.flatMap(f=>f.refs).filter(r=>facts.includes(JSON.stringify(r)))

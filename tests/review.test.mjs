@@ -642,6 +642,7 @@ test('a task keeps the initial decision and all commits, with anonymous feedback
   assert.ok(!pairs.includes(first) && !pairs.includes(second) && !pairs.includes('model-'))
   const [pair] = JSON.parse(pairs)
   assert.equal(pair.A.length + pair.B.length,1)
+  assert.deepEqual(JSON.parse(cli(repo,['sample']).stdout),[pair])
   assert.equal(cli(repo,['prefer',pair.id,'both-wrong']).status,0)
   assert.equal(cli(repo,['prefer',pair.id,'A']).status,1)
   assert.deepEqual(JSON.parse(cli(repo,['sample']).stdout),[])
