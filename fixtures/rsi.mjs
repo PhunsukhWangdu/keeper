@@ -194,10 +194,29 @@ try {
   if (previous) {
     const old=(args,input)=>run(args,input,false,previous)
     const head=commit('def archive_key(order): return order.ref')
-    const first=old([...review(head),'--format','prompt']).match(/"requestId":"([^"]+)"/)[1]
+    const original=old([...review(head),'--selected','--format','prompt'])
+    const first=original.match(/"requestId":"([^"]+)"/)[1]
     const second=old(['replay',first]).match(/"requestId":"([^"]+)"/)[1]
     for (const id of [first,second]) old(['answer',id,'--model',id],{requestId:id,findings:[],limitations:[]})
+    // Only the old client can turn a reserved variant into development data.
+    // The pending choice relies on a different variant of the same incident.
+    const archiveTrial=(validation,name)=>cmd(rsi('freeze'),{source,check:'identity',diagnosis:'Archive',
+      cases:[labels[0],{...labels[2],group:'archive-id',run:validation},
+        {...cleanSeal,group:name,run:packet(commit('def '+name+'_key(order): return order.ref'))}]}).id
+    archiveTrial(first,'warehouse')
+    const otherRound=archiveTrial(packet(commit('def archive_identity(item): return item.ref')),'manifest')
+    cmd(rsi('trial',otherRound),{action:'extend',term:'identity',hypothesis:'Retain existing signals.'})
+    cmd(rsi('shadow',otherRound),{run:daily})
+    assert.equal(cmd(rsi('judge',otherRound),{preference:'candidate',note:'Before exposure'}).eligible,true)
     old(rsi('models'),{baseline:first,candidate:second,required:[],serious:[],before:{},after:{}})
+    run(rsi('select',otherRound,'--approve'),{note:'After related exposure'},true)
+    const copied=run(['replay',first])
+    const copyId=copied.match(/"requestId":"([^"]+)"/)[1]
+    assert.equal(copied.replaceAll(copyId,first),original)
+    const restored=cmd(['report',copyId])
+    assert.equal(restored.digest,cmd(['report',first]).digest)
+    assert.equal(restored.materialVersion,cmd(['report',first]).version)
+    assert.equal(restored.version,cmd(['report',source]).version)
     const reserve=runId=>({source,check:'identity',diagnosis:'Independent holdout',
       cases:[...labels,{...cleanSeal,group:'archive',run:runId}]})
     run(rsi('freeze'),reserve(packet(head)),true)

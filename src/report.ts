@@ -6,6 +6,9 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
   const { evidence, mode, id, version, digest, createdAt } = request
   const { range, contract, gaps, changes, related } = evidence
   const lines = [`# Keeper 审查 · ${data.status}`, '', `运行 ${id} · ${mode} · v${version} · ${createdAt}`]
+  if (request.materialVersion && request.materialVersion!==version)
+    lines.push('', '原始材料版本 v'+request.materialVersion)
+  if (result?.checkedBy) lines.push('', '回传核验版本 v'+result.checkedBy)
   if (request.replayOf) lines.push('', '回放自 ' + request.replayOf)
   // Render arbitrary file names, quotes, feedback and model text as inert literal blocks.
   function literal(text: string) {

@@ -11,18 +11,26 @@ export type Mode = 'eval' | 'daily'
 
 export const version: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
-// A replay retains the original wire format and digest. The strategy and
-// scoring semantics of 0.4.0 are unchanged by the new evidence fields.
-const priorFormat = '0.4.0'
+// Two historical prompt shapes shared the same package version.
+// Reconstruct only a shape that matches both the manifest and the full digest.
+const formats = [
+  {version, fileDetails:true, includeStrategy:false},
+  {version:'0.4.0', fileDetails:false, includeStrategy:false},
+  {version:'0.4.0', fileDetails:false, includeStrategy:true},
+]
+type Format = typeof formats[number]
+
 export function supportedVersion(value:string) {
-  return value===version || value===priorFormat
+  return formats.some(format=>format.version===value)
 }
 
-function prompt(evidence: Evidence, mode: Mode, id: string, format:string) {
+function prompt(evidence: Evidence, mode: Mode, id: string, format:Format) {
   const { range, trace, local, ...packet } = evidence
-  const { strategy, task, history, ...fixed } = packet.scopeInput
-  packet.scopeInput = mode === 'eval' ? fixed : { ...fixed, task, history }
-  const omitted = local?.kind==='worktree' && format!==priorFormat
+  const { task, history, ...fixed } = packet.scopeInput
+  if (!format.includeStrategy) delete fixed.strategy
+  if (mode==='eval') packet.scopeInput = fixed
+  else if (!format.includeStrategy) packet.scopeInput = {...fixed,task,history}
+  const omitted = local?.kind==='worktree' && format.fileDetails
     ? `未纳入的新文件 ${local.omitted.length} 个。` : ''
   const scope = mode === 'eval'
     ? '只看下方材料。禁止调用工具、访问仓库或参考其他对话。只能引用材料中可见的行。'
@@ -46,14 +54,14 @@ function manifest(evidence: Evidence) {
     related: evidence.related.map(r => ({ ...r, excerpt: location(r.excerpt) })) }
 }
 
-function digest(evidence: Evidence, mode: Mode, format:string) {
+function digest(evidence: Evidence, mode: Mode, format:Format) {
   // Ignore the per-attempt nonce so a replay can prove its input is identical.
-  return createHash('sha256').update(JSON.stringify([format, mode, evidence.range, prompt(evidence, mode, '', format)])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([format.version, mode, evidence.range, prompt(evidence, mode, '', format)])).digest('hex')
 }
 
-export function prepare(evidence: Evidence, mode: Mode, replayOf?: string, format=version) {
+export function prepare(evidence: Evidence, mode: Mode, replayOf?: string, format=formats[0]) {
   const id = randomUUID()
-  const request = { id, mode, version:format, createdAt: new Date().toISOString(), replayOf,
+  const request = { id, mode, version, materialVersion:format.version, createdAt: new Date().toISOString(), replayOf,
     digest: digest(evidence, mode, format), evidence: manifest(evidence) }
   return { request, text: prompt(evidence, mode, id, format) }
 }
@@ -73,18 +81,22 @@ export function show(repo:string, request:Request, local:Local|undefined, side:S
 export function restore(repo: string, request: Request, local?: Local) {
   const { range, contract } = request.evidence
   const context = collect(repo, range.base, range.after, contract?.path, request.evidence.scopeInput, local)
-  if (request.version===priorFormat) {
+  const original = request.materialVersion ?? request.version
+  const candidates = formats.filter(f=>f.version===original)
+  if (!candidates[0]?.fileDetails) {
     for (const change of context.evidence.changes) change.modes=undefined
   }
-  if (!supportedVersion(request.version) || JSON.stringify(manifest(context.evidence)) !== JSON.stringify(request.evidence)
-      || digest(context.evidence, request.mode, request.version) !== request.digest) {
+  const format = candidates.find(f=>digest(context.evidence,request.mode,f)===request.digest)
+  if (!format || !supportedVersion(request.version) ||
+      JSON.stringify(manifest(context.evidence))!==JSON.stringify(request.evidence)) {
     throw new Error('Review version or evidence changed. Start a new review.')
   }
-  return context
+  return {...context,format}
 }
 
 export function replay(repo: string, request: Request, local?: Local) {
-  return prepare(restore(repo, request, local).evidence, request.mode, request.id, request.version)
+  const {evidence,format} = restore(repo,request,local)
+  return prepare(evidence, request.mode, request.id, format)
 }
 
 function string(value: unknown) {
@@ -210,7 +222,7 @@ export async function review(repo: string, request: Request, receive: () => Prom
   const incomplete = result.errors.length || result.limitations.length || evidence.gaps.length ||
     evidence.related.some(r => r.excerpt.clipped)
   return {
-    requestId: request.id, bound, cost: null, status: incomplete ? 'incomplete' : 'reviewed', model: model?.trim() || null,
+    requestId: request.id, bound, checkedBy:version, cost: null, status: incomplete ? 'incomplete' : 'reviewed', model: model?.trim() || null,
     finishedAt: new Date().toISOString(), responseWaitAndCheckMs: Date.now() - start, ...result,
   }
 }

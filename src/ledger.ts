@@ -22,7 +22,30 @@ export type Event = { id:string; time:string } & (
 // protects it immediately, but cannot turn it into a measured regression.
 type Use = { dev:boolean; validation:Set<string>; sealed?:string }
 
+// Some events identify only an input. Join the incident labels supplied
+// by the host before replay so a later or earlier use covers all variants.
+// This affects isolation only. Measurements keep their individual inputs.
+function incidents(events:Event[]) {
+  const parent = new Map<string,string>()
+  function root(key:string) {
+    let at = key
+    while (parent.has(at)) at = parent.get(at)!
+    if (key!==at) parent.set(key,at)
+    return at
+  }
+  for (const event of events) {
+    if (event.kind!=='freeze') continue
+    event.round.cases.forEach((label,i)=>{
+      const input = root(event.round.inputs[i])
+      const group = root('group:'+label.group)
+      if (input!==group) parent.set(input,group)
+    })
+  }
+  return root
+}
+
 export function ledger(events:Event[], recover:(run:string)=>string) {
+  const incident = incidents(events)
   const uses = new Map<string,Use>()
   const rounds = new Map<string,Round>()
   const conflicts = new Set<string>()
@@ -38,7 +61,8 @@ export function ledger(events:Event[], recover:(run:string)=>string) {
     }
   }
 
-  function claim(key:string, split:Split, id:string) {
+  function claim(material:string, split:Split, id:string) {
+    const key = incident(material)
     const use:Use = uses.get(key) ?? {dev:false,validation:new Set()}
     uses.set(key,use)
     if (use.sealed && (split!=='sealed' || use.sealed!==id)) {
@@ -83,7 +107,7 @@ export function ledger(events:Event[], recover:(run:string)=>string) {
         round.cases.forEach((label,i)=>{
           if (label.split!=='sealed') return
           for (const key of [round.inputs[i],'group:'+label.group]) {
-            const use = uses.get(key)!
+            const use = uses.get(incident(key))!
             if (use.sealed===id) delete use.sealed
             use.dev=true
           }
