@@ -64,6 +64,7 @@ try {
     } else {
       run(rsi('freeze'),{...suite,cases:[...labels,{...seal,run:packet(other)}]},true)
     }
+    seal.run += ' '
     const {id}=cmd(rsi('freeze'),suite)
     const change={action,term:'identity',hypothesis:'Find identity decisions named without hash or key.'}
     const trial=cmd(rsi('trial',id),change)
@@ -81,12 +82,21 @@ try {
       run(rsi('select',id),{note:'no approval'},true)
       cmd(apply,{note:'Synthetic host confirms test selection.'})
       assert.ok(selected())
+      const unchanged = commit('def describe(s): return s.upper()')
+      for (const mode of ['eval','daily']) {
+        const plain = packet(unchanged,mode)
+        const reviewed = create([...review(unchanged),'--selected','--mode',mode,'--format','prompt'])
+        assert.equal(cmd(['report',plain]).digest,cmd(['report',reviewed]).digest)
+      }
       const pinned=create([...review(incident),'--selected','--format','prompt'])
       cmd(rsi('rollback',id),{note:'Exercise recovery of the previous strategy.'})
       assert.equal(selected(),false)
+      const restored = create([...review(incident),'--selected','--mode','daily','--format','prompt'])
+      assert.equal(cmd(['report',restored]).digest,before.digest)
       assert.ok(triggered(JSON.parse(run(['replay',pinned]).trim().split('\n').at(-1))))
     } else {
       assert.equal(decision.sealed.metrics.severe.length,1)
+      assert.equal(decision.regressions.metrics.severe.length,1)
       assert.equal(decision.eligible,false)
       run(apply,{note:'Preference cannot override the missed check.'},true)
       assert.equal(selected(),false)
@@ -94,6 +104,17 @@ try {
     rounds.push({action,improvement:trial.validation.metrics.gained,shadow,preference:decision.preference,
       eligible:decision.eligible,severe:decision.sealed.metrics.severe})
   }
+
+  const cleanSeal={run:packet(commit('def identity_key(a): return a')),group:'receipt',
+    split:'sealed',want:true,serious:true,basis:'Retain the receipt identity.'}
+  const retry=cmd(rsi('freeze'),{source,diagnosis:'Retry without the previous failure',check:'identity',cases:[...labels,cleanSeal]})
+  cmd(rsi('trial',retry.id),{action:'replace',term:'identity',hypothesis:'Discard existing signals.'})
+  cmd(rsi('shadow',retry.id),{run:daily})
+  const retryDecision=cmd(rsi('judge',retry.id),{preference:'candidate',note:'New holdout only would pass.'})
+  assert.equal(retryDecision.sealed.metrics.regressed,false)
+  assert.equal(retryDecision.regressions.metrics.severe.length,2)
+  assert.equal(retryDecision.eligible,false)
+  run(rsi('select',retry.id,'--approve'),{note:'An easier holdout is not enough.'},true)
 
   // Two offline adapters intentionally return different results for the same packet.
   const a=packet(incident), b=create(['replay',a])
@@ -105,6 +126,9 @@ try {
   submit(a,'fixture location reporter',[finding])
   submit(b,'fixture empty reporter',[])
   const facts={baseline:a,candidate:b,required:['trace'],serious:['trace'],before:{F1:'trace'},after:{}}
+  const duplicate=packet(incident)
+  submit(duplicate,'fixture location reporter ',[])
+  run(rsi('models'),{...facts,candidate:duplicate},true)
   run(rsi('models'),{...facts,candidate:source},true)
   run(rsi('models'),{...facts,required:['trace','trace']},true)
   for(const label of ['false:trace','exception:trace',' trace']) {
@@ -114,7 +138,7 @@ try {
   assert.equal(metrics.severe.length,1)
   const log=cmd(rsi('log'))
   assert.equal(log.active,null)
-  for(const kind of ['trial','shadow','judge']) assert.equal(log.events.filter(e=>e.kind===kind).length,2)
+  for(const kind of ['trial','shadow','judge']) assert.equal(log.events.filter(e=>e.kind===kind).length,3)
   assert.equal(log.events.filter(e=>e.kind==='rollback').length,1)
   assert.equal(cmd(['report',source]).feedback.length,1)
   console.log(JSON.stringify({rounds,modelAdapterSimulation:metrics,events:log.events.map(e=>e.kind)},null,2))

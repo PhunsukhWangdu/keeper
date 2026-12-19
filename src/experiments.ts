@@ -17,7 +17,7 @@ type Event = { id:string; time:string } & (
   {kind:'freeze'; round:Round} |
   {kind:'trial'; change:Change; hypothesis:string; dev:Evaluation; validation:Evaluation} |
   {kind:'shadow'; run:string; key:string; before:boolean; after:boolean; elapsedMs:number} |
-  {kind:'judge'; sealed:Evaluation; note:string; preference:string; eligible:boolean} |
+  {kind:'judge'; sealed:Evaluation; regressions:Evaluation; note:string; preference:string; eligible:boolean} |
   {kind:'select'|'rollback'; note:string} |
   {kind:'models'; key:string; result:ReturnType<typeof compareModels>}
 )
@@ -130,12 +130,13 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     const inputs:string[] = []
     const sourceKey = partition.reveal(fingerprint(input(source,incident.request.mode)))
     const cases = data.cases.map((item:Label)=>{
-      const {run,group,split,want,serious,basis} = item
+      const {group,split,want,serious,basis} = item
+      const run = requireText(item.run)
       if (!['dev','validation','sealed'].includes(split) || typeof want !== 'boolean' || typeof serious !== 'boolean')
         throw new Error('Invalid case label')
       if (requireText(group) !== group) throw new Error('Use a normalized group label')
       requireText(basis)
-      const key = fingerprint(input(requireText(run),'eval'))
+      const key = fingerprint(input(run,'eval'))
       if (key === sourceKey && split !== 'dev') throw new Error('Source belongs to development')
       if (inputs.includes(key) || (groups.has(group) && groups.get(group)!==split))
         throw new Error('Duplicate input or incident split across partitions')
@@ -161,8 +162,9 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     if (!method) throw new Error('Method unavailable')
     return method.state === 'requested'
   }
-  function evaluate(split:Split, change:Change) {
-    const rows = round.cases.filter(c=>c.split===split).map(c=>{
+  function evaluate(split:Split|'regression', change:Change) {
+    const cases = split==='regression' ? regressions() : round.cases.filter(c=>c.split===split)
+    const rows = cases.map(c=>{
       const text = input(c.run,'eval')
       const measure = (hit:boolean)=>({hit:hit && c.want ? [check] : [],
         falsePositives:hit && !c.want ? [check] : [],exceptions:[],pending:0,failed:false})
@@ -170,6 +172,18 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
         baseline:measure(requested(text,round.baseline)),candidate:measure(requested(text,[...round.baseline,change]))}
     })
     return {rows,metrics:score(rows)}
+  }
+  // A new suite cannot retire a serious incident exposed in an earlier independent judgment.
+  function regressions() {
+    const judged = new Set(events.filter(e=>e.kind==='judge' && e.id!==id).map(e=>e.id))
+    const known = new Map<string,Label>()
+    for (const event of events) {
+      if (event.kind!=='freeze' || !judged.has(event.id) || event.round.check!==check) continue
+      event.round.cases.forEach((label,i)=>{
+        if (label.want && label.serious) known.set(event.round.inputs[i],label)
+      })
+    }
+    return [...known.values()]
   }
   if (action === 'rollback') {
     if (parent !== id) throw new Error('Only the active method can be rolled back')
@@ -199,11 +213,16 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     const preference = requireText(data.preference)
     if (!['baseline','candidate','tie','both-wrong','unknown'].includes(preference)) throw new Error('Invalid preference')
     const sealed = evaluate('sealed',trial.change)
-    const eligible = trial.validation.metrics.improved && !trial.dev.metrics.regressed &&
+    const regressions = evaluate('regression',trial.change)
+    const eligible = !regressions.metrics.regressed && trial.validation.metrics.improved && !trial.dev.metrics.regressed &&
       !sealed.metrics.regressed && !sealed.metrics.uncertain
-    return record({id,time,kind:'judge',sealed,note:requireText(data.note),preference,eligible})
+    return record({id,time,kind:'judge',sealed,regressions,note:requireText(data.note),preference,eligible})
   }
-  if (action === 'select' && approve && judged?.eligible)
+  if (action === 'select' && approve && judged?.eligible) {
+    const current = evaluate('regression',trial.change)
+    if (current.metrics.regressed)
+      throw new Error('New serious regression since judgment: '+current.metrics.severe.join(', '))
     return record({id,time,kind:'select',note:requireText(data.note)})
+  }
   throw new Error('Not eligible, incomplete, missing approval or already recorded')
 }

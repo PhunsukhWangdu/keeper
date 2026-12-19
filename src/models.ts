@@ -26,7 +26,7 @@ export function compareModels(store:ReturnType<typeof openStore>, data:Record<st
       else if (typeof label==='string' && /^exception:\S.*$/.test(label) && label===label.trim()) facts.exceptions.push(label)
       else facts.pending++
     }
-    return {id,model:result.model,digest:request.digest,waitMs:result.responseWaitAndCheckMs,
+    return {id,model:result.model.trim(),digest:request.digest,waitMs:result.responseWaitAndCheckMs,
       cost:result.cost, status:result.status, facts, judgments}
   }
   const before = measure(data.baseline,data.before), after = measure(data.candidate,data.after)

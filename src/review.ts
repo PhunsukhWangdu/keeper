@@ -9,10 +9,8 @@ export type Mode = 'eval' | 'daily'
 
 function prompt(evidence: Evidence, mode: Mode, id: string) {
   const { range, trace, local, ...packet } = evidence
-  if (mode === 'eval') {
-    const { task, history, ...fixed } = packet.scopeInput
-    packet.scopeInput = fixed
-  }
+  const { strategy, task, history, ...fixed } = packet.scopeInput
+  packet.scopeInput = mode === 'eval' ? fixed : { ...fixed, task, history }
   const scope = mode === 'eval'
     ? '只看下方材料。禁止调用工具、访问仓库或参考其他对话。只能引用材料中可见的行。'
     : local ? `目标是已固定的 ${local.kind}。用 keeper show ${id} --path 路径 查目标，用 --side before 查基线。不得用当前文件代替。可从基线目录和改动继续查找。已纳入的新文件 ${JSON.stringify(local.included)}。`
@@ -188,7 +186,7 @@ export async function review(repo: string, request: Request, receive: () => Prom
   const incomplete = result.errors.length || result.limitations.length || evidence.gaps.length ||
     evidence.related.some(r => r.excerpt.clipped)
   return {
-    requestId: request.id, bound, cost: null, status: incomplete ? 'incomplete' : 'reviewed', model: model ?? null,
+    requestId: request.id, bound, cost: null, status: incomplete ? 'incomplete' : 'reviewed', model: model?.trim() || null,
     finishedAt: new Date().toISOString(), responseWaitAndCheckMs: Date.now() - start, ...result,
   }
 }

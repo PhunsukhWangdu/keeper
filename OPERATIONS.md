@@ -64,7 +64,7 @@ echo '{"preference":"candidate","note":"独立复核记录和依据"}' | k rsi j
 k rsi log
 ```
 
-3. judge 只开封一次。偏好可填 baseline、candidate、tie、both-wrong、unknown。对照新增命中、丢失、严重遗漏、新误触发与未决。验证组需改善，开发及封存对照不能退化。eligible 仅表示可以交给负责人审议。样本不足、成本不明或意见冲突时保留原版。确有选择授权才执行下一组命令。曾开封的样本用于回归，新的终验换未见样本。
+3. judge 只开封一次。偏好可填 baseline、candidate、tie、both-wrong、unknown。对照新增命中、丢失、严重遗漏、新误触发与未决。验证组需改善，开发及封存对照不能退化。eligible 仅表示可以交给负责人审议。样本不足、成本不明或意见冲突时保留原版。确有选择授权才执行下一组命令。同一项目同一检查已开封的严重正例自动进入后续回归，选版前再核对一次，以免遗漏并行验收刚发现的问题。新的终验换未见样本。
 
 ```bash
 echo '{"note":"负责人验收依据"}' | k rsi select ROUND --approve
