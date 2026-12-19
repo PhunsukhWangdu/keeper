@@ -43,7 +43,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 | 你想检查什么 | 怎么用 |
 | --- | --- |
-| 提交前只看已暂存内容 | 把 `--worktree` 换成 `--staged`。涉及权限时另查 `git diff --cached --summary` |
+| 提交前只看已暂存内容 | 把 `--worktree` 换成 `--staged`。看 `changes[].modes` 就能发现脚本丢了执行权限 |
 | 工作区新增文件 | 先看 `local.omitted`，只对允许纳入的文件逐个加 `--include 相对路径` |
 | 一个任务分了好几次提交 | 开工前用 `plan --intent` 记下目标，完工用 `review --task` 对照整个任务 |
 | 过几天才发现漏报 | 用 `feedback` 关联原审查，哪怕当时零发现。用 `replay` 重新检查固定材料 |
@@ -52,7 +52,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 ## 当前边界
 
-- **0.4.0 适合本地只读试用。** Python、JavaScript、TypeScript 支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
-- **建议暂停新的实验策略选用。** [Keeper 审查自己的 23 次提交](SELF-REVIEW.md)时，复现了试验中途停止会漏掉严重退化的问题。日常使用保留默认规则，不带 `--selected`。
+- **0.4.1 可用于本地只读审查。** Python、JavaScript、TypeScript 支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)

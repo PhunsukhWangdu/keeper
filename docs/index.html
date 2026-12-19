@@ -78,7 +78,7 @@ footer{border-top:1px solid var(--rule);padding:24px 0 48px}
 <body>
 <div class="wrap">
 <header>
-  <a class="brand" href="./"><img src="mark.svg" width="34" height="34" alt="">Keeper <small>v0.4.0</small></a>
+  <a class="brand" href="./"><img src="mark.svg" width="34" height="34" alt="">Keeper <small>v0.4.1</small></a>
   <nav aria-label="主导航">
     <a href="#demo">互动演示</a><a href="#install">安装</a>
     <a href="https://github.com/PhunsukhWangdu/keeper/blob/main/README.en.md" lang="en">English</a>
@@ -110,10 +110,10 @@ footer{border-top:1px solid var(--rule);padding:24px 0 48px}
     <div>
       <span class="number">02 / FIELD NOTES</span>
       <h2>当 Keeper 审查自己</h2>
-      <p>我们用上一个版本的架构约定，检查了 23 次提交。沿着一次“验证失败就停止”的正常操作，发现了会影响方法选用的遗漏。</p>
+      <p>我们审查了 Keeper 的 23 次提交，发现试验中途停止后，下一轮可能忘记已经证实的严重漏查。修复后，我们把两轮试验的顺序倒过来，又测了一次。</p>
       <div class="reading"><a href="https://github.com/PhunsukhWangdu/keeper/blob/main/SELF-REVIEW.md">看复现过程和代码位置 ↗</a></div>
     </div>
-    <blockquote><p>一轮试验已经测出严重漏查。如果当场停止，下一轮换一批题，同一方案却可能重新取得选用资格。</p><small>Keeper 0.4.0 · 50ebc8f → f148903</small></blockquote>
+    <blockquote><p>方案已通过终验。批准前，另一轮试验暴露了同一项检查的严重漏查。Keeper 重新核对，拒绝选用这个方案。</p><small>Keeper 0.4.1 · 合成项目复验</small></blockquote>
   </section>
   <section id="install">
     <div class="install">
@@ -136,7 +136,7 @@ node dist/cli.js review --worktree --mode daily \
     <details><summary>哪些改动可能看漏？</summary><p>Python、JavaScript 和 TypeScript 支持按名称寻找一跳关联，其他语言主要展示文本。动态调用、别名和截取范围之外的内容仍需人工或模型继续查证。<a href="https://github.com/PhunsukhWangdu/keeper/blob/main/REFERENCE.md">查看能力边界</a></p></details>
   </section>
 </main>
-<footer><span>Keeper · 0.4.0</span><a href="https://github.com/PhunsukhWangdu/keeper/issues/new/choose">反馈一个脱敏案例 ↗</a></footer>
+<footer><span>Keeper · 0.4.1</span><a href="https://github.com/PhunsukhWangdu/keeper/issues/new/choose">反馈一个脱敏案例 ↗</a></footer>
 </div>
 <script>
 const demo = document.querySelector('iframe')

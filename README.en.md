@@ -42,10 +42,10 @@ Use `--staged` to check just the index. Inspect `local.omitted` and add an expli
 
 Keeper runs locally without a separate model API. Check what your AI host is allowed to read or transmit. Local snapshots, quotes and feedback can contain private code. Keep `~/.keeper` private. The CLI prompts and reports currently use Chinese.
 
-## Scope of 0.4.0
+## Scope of 0.4.1
 
-Python, JavaScript and TypeScript have one-hop symbol lookup. Dynamic calls, aliases and clipped context need follow-up. Check executable-bit changes with `git diff --cached --summary`. A review with no findings offers no guarantee. Keeper never blocks a commit based on a model opinion.
+Python, JavaScript and TypeScript have one-hop symbol lookup. Dynamic calls, aliases and clipped context need follow-up. A change in `changes[].modes` can reveal a script that lost its executable bit even when the text stayed identical. A review with no findings offers no guarantee. Keeper never blocks a commit based on a model opinion.
 
-Use the default review settings. **Pause new experimental strategy selections.** Our [self-review](SELF-REVIEW.md) reproduced a case where stopping a trial early let a later candidate omit a known severe regression. The optional `--selected` flag applies a previously chosen strategy.
+Our [self-review](SELF-REVIEW.md) found that stopping a trial early could let a later candidate skip a known severe regression. Version 0.4.1 rechecks previously tested severe cases at judgment and again at approval. Daily reviews use the default rules unless you pass `--selected`. Existing choices stay in effect with that flag. [Check earlier selections before reusing them](OPERATIONS.md#从早期-p4-试验提交升级).
 
 [Report a minimal, anonymized case](https://github.com/PhunsukhWangdu/keeper/issues/new/choose) · [Command reference (中文)](REFERENCE.md) · [Operations (中文)](OPERATIONS.md)
