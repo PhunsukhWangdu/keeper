@@ -27,12 +27,16 @@ export function audit(git: Git, focus: string, base?: string, head = 'HEAD') {
     investigate:'按 focus 对照反复改动的入口。用 git show 对照各次决策，检查状态、重复修补、身份字段、历史扫描及兼容写入。次数只代表线索。' }
 }
 
-export function tasks(db: DatabaseSync) {
+export function tasks(db: DatabaseSync, hash: (id:string, data:string)=>string) {
   db.exec('CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, base TEXT NOT NULL, intent TEXT NOT NULL)')
+  // The opaque handle checks the binding against accidental row or project mix-ups.
+  function handle(nonce: string, base: string, intent: string) {
+    return nonce + '.' + hash(nonce, JSON.stringify([base,intent]))
+  }
   function plan(git: Git, index: Index, intent?: string) {
     if (!intent?.trim()) throw new Error('Provide --intent')
     const { snapshot: base, files, gaps } = index.scan(git)
-    const id = randomUUID()
+    const id = handle(randomUUID(),base,intent)
     const names = new Set(intent.toLowerCase().match(/[\p{L}\p{N}_]+/gu))
     const entries = files.flatMap(f=>f.points.filter(p=>p.role==='definition')
       .map(p=>({path:f.path, name:p.name, line:p.line, mentioned:names.has(p.name.toLowerCase())})))
@@ -44,7 +48,9 @@ export function tasks(db: DatabaseSync) {
   function get(id:string) {
     const row = db.prepare('SELECT * FROM tasks WHERE id=?').get(id)
     if (!row) throw new Error('Unknown task in this project')
-    return {id,base:String(row.base),intent:String(row.intent)}
+    const base = String(row.base), intent = String(row.intent)
+    if (handle(id.split('.')[0],base,intent) !== id) throw new Error('Task binding changed. Please plan again.')
+    return {id,base,intent}
   }
   return {plan,get}
 }

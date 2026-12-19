@@ -116,7 +116,7 @@ export function openStore(repo: string) {
       } catch { return { id, status: 'damaged' } }
     })
   }
-  return { tasks: tasks(db), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { tasks: tasks(db, hash), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>

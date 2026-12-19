@@ -82,6 +82,7 @@ async function main() {
       const plan = task ? store!.tasks.get(values.task!) : undefined
       const start = plan?.base ?? base ?? 'HEAD'
       const history = plan ? audit(git, plan.intent, start === 'empty' ? undefined : start, target) : undefined
+      if (history?.end === 'empty' && !worktree) throw new Error('No target commit. Use --worktree for an initial review.')
       if (history && history.from !== start) throw new Error('Task start is not an ancestor of target')
       const local = staged || worktree ? capture(git, staged ? 'staged' : 'worktree', start, include ?? [], plan?.base === 'empty') : undefined
       const scope = {intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
