@@ -1,4 +1,5 @@
-import { excluded, readable } from './content.js'
+import { excluded } from './content.js'
+import { snapshots, type Source } from './snapshots.js'
 import { snapshotId, type Local } from './local.js'
 import type { Index } from './indexing.js'
 import type { audit } from './tasks.js'
@@ -6,8 +7,6 @@ import { checks, signals, type Change } from './checks.js'
 import { repository } from './git.js'
 import { language, sites, type Site } from './symbols.js'
 
-type Side = 'before' | 'after'
-type Source = { side: Side; path: string; text: string }
 type Point = Omit<Source, 'text'> & Site
 
 function excerpt(source: Source, from: number, maxLines: number) {
@@ -27,15 +26,9 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   const git = repository(cwd)
   const range = local ? { base: local.base, before: local.base, after: snapshotId(local) } : scope.task && base === 'empty'
     ? {base, before:base, after:git.baseline(head)} : git.range(base, head)
-  const before = git.tree(range.before)
-  const after = local ? new Map(before) : git.tree(range.after)
-  for (const [path, entry] of local?.delta ?? []) {
-    if (entry) after.set(path, entry)
-    else after.delete(path)
-  }
-  const trees = { before, after }
+  const {list, read, gaps} = snapshots(git,range,local)
+  const trees = list()
   const paths = new Set([...trees.before.keys(), ...trees.after.keys()])
-  const gaps = new Set<string>()
   const changed = new Set([...paths].filter(path => {
     const a = trees.before.get(path), b = trees.after.get(path)
     if (a && b?.oid === 'unknown') {
@@ -44,21 +37,6 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     }
     return a?.oid !== b?.oid || a?.mode !== b?.mode
   }))
-  function read(side: Side, path: string): Source | undefined {
-    const entry = trees[side].get(path)
-    if (!entry) return
-    if (excluded(path)) {
-      gaps.add(`${path}: excluded by path`)
-      return
-    }
-    const { text, skip } = readable(path, git.read(entry))
-    if (text === undefined) {
-      gaps.add(`${side} ${path}: ${skip ?? 'private key'}`)
-      return
-    }
-    return { side, path, text }
-  }
-
   function parseSites(source: Source) {
     const lang = language(source.path)
     if (!lang) {

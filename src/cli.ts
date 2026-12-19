@@ -7,7 +7,7 @@ import { audit } from './tasks.js'
 import { capture } from './local.js'
 import { repository } from './git.js'
 import { collect } from './evidence.js'
-import { feedback, prepare, replay, review, restore } from './review.js'
+import { feedback, prepare, replay, review, restore, show } from './review.js'
 import { openStore } from './store.js'
 import { report } from './report.js'
 
@@ -134,10 +134,8 @@ async function main() {
     }
     if (command === 'show') {
       const { path, side = 'after' } = values
-      if (!path || (side !== 'after' && side !== 'before') || run.request.mode !== 'daily') throw new Error(usage)
-      const file = restore(repo, run.request, store.snapshot(run.request)).read(side, path)
-      if (!file) throw new Error('Unavailable or excluded')
-      return process.stdout.write(file.text)
+      if (!path || (side !== 'after' && side !== 'before')) throw new Error(usage)
+      return process.stdout.write(show(repo,run.request,store.snapshot(run.request),side,path))
     }
     if (command === 'replay') {
       const next = replay(repo, run.request, store.snapshot(run.request))

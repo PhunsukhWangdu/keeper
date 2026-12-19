@@ -35,10 +35,12 @@ export function repository(cwd: string) {
     return { base, before: bases, after: head }
   }
 
-  function tree(commit: string) {
+  function tree(commit: string, file?: string) {
     const files = new Map<string, Entry>()
     if (commit === 'empty') return files
-    for (const line of git(['ls-tree', '--full-tree', '-rz', commit]).split('\0')) {
+    const args = file === undefined ? ['ls-tree','--full-tree','-rz',commit]
+      : ['--literal-pathspecs','ls-tree','--full-tree','-z',commit,'--',file]
+    for (const line of git(args).split('\0')) {
       if (!line) continue
       const tab = line.indexOf('\t')
       const [mode, , oid] = line.slice(0, tab).split(' ')

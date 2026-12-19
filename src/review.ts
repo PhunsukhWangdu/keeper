@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Local } from './local.js'
+import { snapshots, type Side } from './snapshots.js'
+import { repository } from './git.js'
 import { collect } from './evidence.js'
 
 type Context = ReturnType<typeof collect>
@@ -48,6 +50,16 @@ export function prepare(evidence: Evidence, mode: Mode, replayOf?: string) {
 }
 
 export type Request = ReturnType<typeof prepare>['request']
+
+// The store has already authenticated the project record and the local
+// snapshot address. Reading a file does not make a new review packet.
+export function show(repo:string, request:Request, local:Local|undefined, side:Side, path:string) {
+  if (request.version!==version) throw new Error('Unsupported review version')
+  if (request.mode!=='daily' || !!local!==!!request.evidence.local) throw new Error('Unavailable snapshot')
+  const file = snapshots(repository(repo),request.evidence.range,local).read(side,path)
+  if (!file) throw new Error('Unavailable or excluded')
+  return file.text
+}
 
 export function restore(repo: string, request: Request, local?: Local) {
   const { range, contract } = request.evidence

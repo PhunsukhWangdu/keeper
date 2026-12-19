@@ -773,3 +773,30 @@ test('an initial task retains the root change regardless of Git log display sett
   assert.deepEqual(history.commits,audit.commits)
   assert.deepEqual(history.repeated,audit.repeated)
 })
+
+test('a single path lookup respects the frozen side, local deletions and literal repository paths', t=>{
+  const {repo,git,write,commit}=project(t)
+  mkdirSync(join(repo,'nested'))
+  const path='nested/a[1].py'
+  write(path,'old')
+  write('nested/a1.py','unrelated')
+  write('deleted.py','original')
+  write('.env','private')
+  symlinkSync('deleted.py',join(repo,'link.py'))
+  const base=commit()
+  write(path,'new')
+  const head=commit()
+  const fixed=requestId(run(repo,base,head,'--mode','daily','--format','prompt'))
+  git('rm','deleted.py')
+  const staged=requestId(cli(repo,['review','--staged','--mode','daily','--format','prompt']).stdout)
+  write(path,'later')
+  write('deleted.py','new untracked')
+  const show=(id,name,side='after')=>cli(join(repo,'nested'),['show',id,'--path',name,'--side',side])
+  assert.equal(show(fixed,path,'before').stdout,'old')
+  for (const id of [fixed,staged]) {
+    assert.equal(show(id,path).stdout,'new')
+    for (const skip of ['.env','link.py','nested/*.py']) assert.equal(show(id,skip).status,1)
+  }
+  assert.equal(show(staged,'deleted.py').status,1)
+  assert.equal(show(staged,'deleted.py','before').stdout,'original')
+})
