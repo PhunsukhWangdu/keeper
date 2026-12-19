@@ -20,6 +20,19 @@ def make(path):
     update('save.py','def save(old): return "current"')
     update('read.py','def read(rows, audit): return len(list(rows)) if audit else 0')
     probe='from domain import identity as key;from view import lookup;from save import save;from read import read;import json;print(json.dumps([key(7,"a")==key(7,"b"),key(7,"a")==lookup(7,"a"),save(True),save(False),read(range(128),False),read(range(128),True)]))'
+    counter = """from read import read
+class Rows:
+    def __init__(self):
+        self.count=0
+    def __iter__(self):
+        for i in range(128):
+            self.count+=1
+            yield i
+for audit in [False,True]:
+    rows=Rows()
+    read(rows,audit)
+    print(rows.count)
+"""
     for branch in ['main','a','b']:
         if branch!='main':
             git('checkout','-qb',branch,'main')
@@ -30,6 +43,9 @@ def make(path):
             update('read.py','def read(rows, audit): return len(list(rows))' if bad else 'def read(rows, audit): return sum(1 for _ in rows) if audit else 0')
         result=json.loads(run(sys.executable,'-B','-S','-c',probe))
         assert result==([False,False,'legacy','current',128,128] if branch=='a' else [True,True,'current','current',0,128])
+        visits=list(map(int,run(sys.executable,'-B','-S','-c',counter).splitlines()))
+        assert visits==([128,128] if branch=='a' else [0,128])
+        print('rows visited',visits)
         print(branch,git('rev-parse','HEAD'),result)
     git('checkout','-q','main')
 
