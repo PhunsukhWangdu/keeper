@@ -39,7 +39,7 @@ export function openStore(repo: string) {
   function record(id: string, row: Record<string, unknown>) {
     const request: Request = JSON.parse(String(row.request))
     const result: Result | null = row.result === null ? null : JSON.parse(String(row.result))
-    if (request.id !== id || hash(id, String(row.request)) !== row.fingerprint ||
+    if (hash(id, String(row.request)) !== row.fingerprint || request?.id !== id ||
         (row.result !== null && (result?.requestId !== id || !result.bound ||
           hash(id, String(row.result)) !== row.resultHash)) || (row.result === null && row.resultHash !== null)) {
       throw new DamagedRecord('Damaged review record')
