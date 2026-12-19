@@ -63,6 +63,7 @@ try {
       run(rsi('freeze'),{...suite,cases:[...labels.slice(1),shifted]},true)
     } else {
       run(rsi('freeze'),{...suite,cases:[...labels,{...seal,run:packet(other)}]},true)
+      run(rsi('freeze'),{...suite,cases:[labels[0],{...labels[1],group:'renamed',split:'validation'},seal]},true)
     }
     seal.run += ' '
     const {id}=cmd(rsi('freeze'),suite)

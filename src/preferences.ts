@@ -35,11 +35,18 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
     const selected = new Map<boolean, Item>()
     const seen = new Map<boolean, number>()
     const pair = '(a=? AND b=?) OR (a=? AND b=?)'
-    const exists = db.prepare('SELECT id FROM comparisons WHERE choice IS NOT NULL AND (' + pair + ')')
+    const lookup = db.prepare('SELECT * FROM comparisons WHERE ' + pair)
     // Compare consecutive runs, sampling one disagreement and one control without quadratic pairing.
     for (const group of groups.values()) for (let i=1;i<group.length;i++) {
       const prev = group[i-1], next = group[i]
-      if (exists.get(prev.id,next.id,next.id,prev.id)) continue
+      const existing = lookup.get(prev.id,next.id,next.id,prev.id)
+      if (existing) {
+        if (existing.choice !== null) continue
+        if (existing.id !== binding(String(existing.a),String(existing.b))) {
+          warn('Skipped comparison with an invalid binding')
+          continue
+        }
+      }
       const disagree = signature(prev.answers) !== signature(next.answers)
       const count = (seen.get(disagree) ?? 0)+1
       seen.set(disagree,count)
@@ -54,7 +61,7 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
       const values = [left,right,right,left]
       db.prepare('INSERT INTO comparisons(id,a,b) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM comparisons WHERE '
         + pair + ')').run(binding(a,b),a,b,...values)
-      const row = db.prepare('SELECT * FROM comparisons WHERE ' + pair).get(...values)
+      const row = lookup.get(...values)
       if (!row || row.choice !== null) return []
       if (binding(String(row.a),String(row.b)) !== row.id) {
         warn('Skipped comparison with an invalid binding')

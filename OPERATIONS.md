@@ -1,5 +1,7 @@
 # Keeper 操作手册
 
+[复制给第三方独立验收员的提示词](ACCEPTANCE.md)
+
 ## 开始使用
 
 在 Keeper 目录使用 Node.js 24、npm、Git 2.35+ 与 Python 3.9+。普通审查无需 Docker 或额外模型接口。下例为 Bash，首次运行时换成实际项目绝对路径。
@@ -41,7 +43,7 @@ k prefer PAIR both-wrong --note '两边都没有核实写入点'
 
 最简自检用 npm run fixture:rsi。实际使用时，开发者通过 rsi diagnose RUN 追查哪一步漏了，宿主据此提出一个假设。先在临时仓库独立核验正例和合理反例。触发试验的所有输入应为**同一项目**下可还原的 eval 请求，先用 review 生成提示。检查的是程序有没有要求模型查指定问题，不需要先让模型回答测试包。不要让模型裁决自己的答案。私有项目不跨库复用，脱敏后应在合成项目重新复现并登记反馈。
 
-1. 用 k rsi diagnose RUN 查看反馈、检索、展示、引用与错误。由独立操作者用 k rsi freeze < suite.json 冻结本轮起点。返回编号 ROUND。每个 incident group 仅用于一组，近似变体由宿主归为同组。示意输入如下，必须替换为真实编号和独立判据。
+1. 用 k rsi diagnose RUN 查看反馈、检索、展示、引用与错误。由独立操作者用 k rsi freeze < suite.json 冻结本轮起点。返回编号 ROUND。同一事故的 group 只能用于一个分组，已经用于开发的材料不能再用来证明验证收益，近似变体由宿主归为同组。示意输入如下，必须替换为真实编号和独立判据。
 
 ```json
 {

@@ -34,15 +34,24 @@ function fingerprint(text:string) {
 // Every exposure goes through the same project ledger. A daily probe counts even if it made no report.
 function partitions(events:Event[]) {
   const exposed = new Set<string>(), reserved = new Set<string>(), groups = new Set<string>(), held = new Set<string>()
+  const development = new Set<string>(), developmentGroups = new Set<string>()
   const opened = new Set(events.filter(e=>e.kind==='judge').map(e=>e.id))
   for (const event of events) {
-    if (event.kind==='shadow' || event.kind==='models') exposed.add(event.key)
+    if (event.kind==='shadow' || event.kind==='models') {
+      exposed.add(event.key)
+      development.add(event.key)
+    }
     if (event.kind!=='freeze') continue
     const {sourceKey,inputs,cases:labels} = event.round
     exposed.add(sourceKey)
+    development.add(sourceKey)
     labels.forEach((label,i)=>{
       exposed.add(inputs[i])
       groups.add(label.group)
+      if (label.split!=='validation') {
+        development.add(inputs[i])
+        developmentGroups.add(label.group)
+      }
       if (label.split==='sealed' && !opened.has(event.id)) {
         reserved.add(inputs[i])
         held.add(label.group)
@@ -54,10 +63,15 @@ function partitions(events:Event[]) {
     exposed.add(key)
     return key
   }
+  function validate(key:string,group:string) {
+    if (development.has(key) || developmentGroups.has(group))
+      throw new Error('Exposed development material cannot count as validation')
+    reveal(key,group)
+  }
   function seal(key:string, group:string) {
     if (exposed.has(key) || groups.has(group)) throw new Error('Previously exposed input cannot be sealed')
   }
-  return {reveal,seal}
+  return {reveal,seal,validate}
 }
 
 function active(events:Event[]) {
@@ -141,6 +155,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
       if (inputs.includes(key) || (groups.has(group) && groups.get(group)!==split))
         throw new Error('Duplicate input or incident split across partitions')
       if (split==='sealed') partition.seal(key,group)
+      else if (split==='validation') partition.validate(key,group)
       else partition.reveal(key,group)
       groups.set(group,split)
       inputs.push(key)
