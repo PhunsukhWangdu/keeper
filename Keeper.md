@@ -34,19 +34,19 @@
 
 ## 2. 用户每天怎么用
 
-这是分阶段完成后的使用方式，P0 只承诺第 9 节列出的命令。以下用 Git 项目举例。新项目与老项目使用相同流程。普通审查可自动完成首次索引，无须每个仓库先写架构档案。
+以下用 keeper 代指 node /安装位置/dist/cli.js，在目标 Git 项目中运行。用实际编号替换 TASK、RUN 和 F1。普通审查可按需建立索引，无须手工维护架构档案。review 默认预览 JSON，日常交给对话时再加 --mode daily --format prompt。详见 [操作手册](OPERATIONS.md)。
 
-| 时机 | 拟定命令 | 结果 |
+| 时机 | 命令 | 结果 |
 |---|---|---|
-| 初次接入 | `keeper init` | 识别技术栈、文档、现有检查和存量问题。结果存仓库外，不自动装 Hook |
+| 初次接入 | `keeper init` | 按已提交快照列出语言、入口、测试、依赖文件和文档线索。索引存仓库外，不自动装 Hook |
 | 任务开始 | `keeper plan --intent "修正不同入口的查询结果"` | 生成任务编号，列出现有能力、可能受影响的入口和该保护的行为 |
-| 开发过程中 | 可选的工具 Hook 或编辑器命令 | 只做快速本地分析，提供相关上下文，不在半成品阶段频繁报警 |
-| 开发结束 | `keeper review --base HEAD --worktree --task T17` | 比较已提交版本与当前工作区，含暂存、未暂存和明确纳入的新文件 |
+| 开发过程中 | 可选的 [Hook 或 CI 调用示例](examples/review.sh) | 只做快速本地分析，提供相关上下文，不在半成品阶段频繁报警 |
+| 开发结束 | `keeper review --task TASK --worktree` | 从任务起点查到当前工作区，含暂存、未暂存和用 --include 明确纳入的新文件 |
 | 提交前 | `keeper review --staged` | 只比较 HEAD 和暂存区，不混入尚未暂存的编辑 |
 | 合并前 | `keeper review --base origin/main --head HEAD` | 从分支共同祖先比较到 HEAD，检查整个任务的合并效果 |
-| 处理意见 | `keeper feedback F17 confirmed` | 确认这条发现并关联快照。误报和合理例外关联发现，漏报直接关联运行，零发现也能反馈 |
-| 长期维护 | `keeper audit --focus "模块边界"` | 追踪跨提交重复修复、决策扩散、兼容残留和规模增长 |
-| 改进审查 | `keeper eval --suite regression` | 固定输入比较旧版和候选版，输出新增发现、新误报、新漏报、成本 |
+| 处理意见 | `keeper feedback RUN confirmed --finding F1` | 确认这条发现并关联快照。误报和合理例外关联发现，漏报直接关联运行，零发现也能反馈 |
+| 长期维护 | `keeper audit --focus "模块边界"` | 列出提交记录和反复修改的路径，交给模型追查决策扩散与兼容残留 |
+| 改进审查 | `keeper rsi diagnose RUN` | 先定位失误，再按操作手册冻结材料、对照检查触发或比较独立模型回答。未知费用保留为空 |
 
 **范围约定**
 
