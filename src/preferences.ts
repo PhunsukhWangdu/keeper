@@ -17,6 +17,12 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
   function binding(a:string,b:string) {
     return hash('comparison',JSON.stringify([a,b]))
   }
+  function answers(a:string,b:string) {
+    const first = runs.load(a), second = runs.load(b)
+    if (!first.result || !second.result || first.request.digest!==second.request.digest)
+      throw new Error('Comparison unavailable')
+    return {evidence:first.request.evidence, left:first.result, right:second.result}
+  }
   function sample(warn: (text:string)=>void) {
     let damaged = 0
     const previous = new Map<string,{id:string; signature:string}>()
@@ -66,24 +72,30 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
         warn('Skipped comparison with an invalid binding')
         return []
       }
-      const first = runs.load(String(row.a)), second = runs.load(String(row.b))
-      if (!first?.result || !second?.result) throw new Error('Comparison unavailable')
-      const { range, changes, gaps, related, contract } = first.request.evidence
+      const {evidence,left:first,right:second} = answers(String(row.a),String(row.b))
+      const { range, changes, gaps, related, contract } = evidence
       const scope = {range, changes, gaps, related, contract}
-      const A = blind(first.result.findings), B = blind(second.result.findings)
+      const A = blind(first.findings), B = blind(second.findings)
       const facts = B.flatMap(f=>f.refs).map(r=>JSON.stringify(r))
       const shared = A.flatMap(f=>f.refs).filter(r=>facts.includes(JSON.stringify(r)))
-      return [{ id:row.id, scope, shared, A, B, limitations:{A:first.result.limitations,B:second.result.limitations} }]
+      return [{ id:row.id, scope, shared, A, B, limitations:{A:first.limitations,B:second.limitations} }]
     })
   }
   function prefer(id:string,choice:string,note:string) {
     if (!['A','B','tie','both-wrong','unknown'].includes(choice)) throw new Error('Invalid preference')
-    const row = db.prepare('SELECT a,b FROM comparisons WHERE id=?').get(id)
-    if (!row || binding(String(row.a),String(row.b))!==id ||
-        !db.prepare('UPDATE comparisons SET choice=?, note=? WHERE id=? AND a=? AND b=? AND choice IS NULL')
-          .run(choice,note,id,row.a,row.b).changes)
-      throw new Error('Unknown or completed comparison')
-    return {id,choice,note}
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const row = db.prepare('SELECT a,b FROM comparisons WHERE id=? AND choice IS NULL').get(id)
+      if (!row || binding(String(row.a),String(row.b))!==id)
+        throw new Error('Unknown or completed comparison')
+      answers(String(row.a),String(row.b))
+      db.prepare('UPDATE comparisons SET choice=?, note=? WHERE id=?').run(choice,note,id)
+      db.exec('COMMIT')
+      return {id,choice,note}
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
   }
   return {sample,prefer}
 }
