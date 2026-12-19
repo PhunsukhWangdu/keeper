@@ -84,7 +84,6 @@ export function openStore(repo: string) {
     db.prepare('INSERT INTO feedback(run,entry,fingerprint) VALUES(?,?,?)').run(id, data, hash(id, data))
   }
 
-  db.function('intact', (id, data, digest) => Number(hash(String(id), String(data)) === digest))
   function list() {
     return db.prepare('SELECT * FROM runs ORDER BY rowid DESC').all().map(row => {
       const id = String(row.id)

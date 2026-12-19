@@ -27,11 +27,14 @@ export function indexer(db: DatabaseSync) {
     const gaps = []
     for (const [path, entry] of git.tree(snapshot)) {
       if (excluded(path)) continue
+      if (!entry.mode.startsWith('100')) {
+        gaps.push({ path, reason:'symlink or submodule' })
+        continue
+      }
       const lang = language(path)
       const role = /(^|\/)(tests?|spec)([./_]|$)|[._](test|spec)\./i.test(path) ? 'test'
-        : /\.(md|rst|txt)$/i.test(path) ? 'document'
-        : /(^|\/)(package\.json|pyproject\.toml|requirements.*\.txt|go\.mod|Cargo\.toml|pom\.xml|.*lock)$/i.test(path)
-          ? 'dependencies' : 'source'
+        : /(^|\/)(package(-lock)?\.json|pyproject\.toml|requirements.*\.txt|go\.mod|Cargo\.toml|pom\.xml|.*\.lock|pnpm-lock\.yaml)$/i.test(path)
+          ? 'dependencies' : /\.(md|rst|txt)$/i.test(path) ? 'document' : 'source'
       try {
         const points = lang ? parse(lang, entry.oid, () => {
           const { text, skip } = readable(path, git.read(entry))
