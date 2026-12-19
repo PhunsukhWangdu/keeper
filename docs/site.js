@@ -63,7 +63,7 @@ function translate(){
   el('art').setAttribute('aria-label',say('From the deleted call in dashboard.py to the original rule in scheduling.py.','从面板里被删除的调用追到调度文件中未改动的定义。'))
   document.querySelector('.tabs').setAttribute('aria-label',say('Version','代码版本'))
   el('scenario').setAttribute('aria-label',say('Scenario','任务条件'))
-  el('guide').href = project + '/blob/main/' + say('README.en.md','README.md')
+  el('guide').href = project + '/blob/main/' + say('README.md','README.zh-CN.md')
   el('download').href = say('keeper-en.mp4','keeper-zh.mp4')
   updateCase()
 }

@@ -1,0 +1,66 @@
+[![Keeper · 看见改动之外的代码。本地代码审查。](docs/cover-zh.png)](https://phunsukhwangdu.github.io/keeper/?lang=zh)
+
+[**互动演示**](https://phunsukhwangdu.github.io/keeper/?lang=zh#demo)　·　[安装与试跑](#安装与试跑)　·　[21 秒视频](https://phunsukhwangdu.github.io/keeper/keeper-zh.mp4)　·　[English video](https://phunsukhwangdu.github.io/keeper/keeper-en.mp4)　·　[**English**](README.md)
+
+**调用删了，背后的规则还在生效。** Keeper 沿着旧版本中的调用，找回这次没改的代码，交给你正在用的 AI 一起审查，再对照 Git 原始快照逐条核对引用。
+
+https://github.com/user-attachments/assets/3203e307-ad92-4000-92ce-dd84b7c33851
+
+## 同一个任务，两种答案
+
+任务只有一项依赖，而且已经完成。队列显示**已就绪**，面板却显示**未就绪**。这次只改了面板，为什么两边对不上？
+
+Keeper 从 `dashboard.py` 第 5 行被删掉的调用，追到了 `scheduling.py` 第 1 行的函数定义。把它们放在一起，差别就清楚了。
+
+| 代码位置 | 它判断的是什么？ | 结果 |
+| --- | --- | --- |
+| 队列 · 未改动 | 所有依赖都完成了吗？ | 是 |
+| 面板 · 改法 A | 依赖列表为空吗？ | 否 |
+| 面板 · 改法 B | 所有依赖都完成了吗？ | 是 |
+
+[把改法 A 换成 B](https://phunsukhwangdu.github.io/keeper/?lang=zh#demo)，再把空位调成零。任务依然就绪，只是暂时不能派发。
+
+视频和演示回放的是[合成项目](fixtures/k01.py)在 6 组输入、3 个 Git 版本上的实测结果。Keeper 找出关联代码并核对引用，审查者判断行为是否正确。[下载原版离线演示](https://github.com/PhunsukhWangdu/keeper/raw/refs/heads/main/docs/demo.html)
+
+## 安装与试跑
+
+准备 Node.js 24、npm 和 Git 2.35+。合成样例另需 Python 3.9+。以下命令在 Bash 中运行。
+
+```bash
+git clone https://github.com/PhunsukhWangdu/keeper.git
+cd keeper
+npm ci
+npm run build
+
+sample="$(mktemp -d)/repo"
+python3 fixtures/k01.py --repo "$sample"
+node dist/cli.js review --repo "$sample" --base main --head variant-0 --contract README.md
+```
+
+先看 `related`。应该能从 `dashboard.py:5` 找到 `scheduling.py:1`。把 `variant-0` 换成 `variant-1` 再比较。命令展示取证结果，页面上的 6 组输入 × 3 个版本来自样例运行。模型仍需判断规则是否一致。
+
+## 用在自己的项目
+
+在 Keeper 目录执行，替换目标路径。普通审查只读 Git 项目，无需额外模型 API。先预览范围和缺口，确认哪些材料可以交给当前对话。
+
+```bash
+project=/path/to/your/repository
+node dist/cli.js review --repo "$project" --worktree --mode daily
+node dist/cli.js review --repo "$project" --worktree --mode daily --format prompt
+```
+
+| 你想检查什么 | 怎么用 |
+| --- | --- |
+| 提交前只看已暂存内容 | 把 `--worktree` 换成 `--staged`。看 `changes[].modes` 就能发现脚本丢了执行权限 |
+| 工作区新增文件 | 先看 `local.omitted`，只对允许纳入的文件逐个加 `--include 相对路径` |
+| 一个任务分了好几次提交 | 开工前用 `plan --intent` 记下目标，完工用 `review --task` 对照整个任务 |
+| 过几天才发现漏报 | 用 `feedback` 关联原审查，哪怕当时零发现。用 `replay` 重新检查固定材料 |
+
+[复制给 Codex 的完整指令](OPERATIONS.md#当前-codex-对话提示词)包含回答回传、原文核对和报告生成。提示和回传涉及代码，工作区快照、引用与反馈可能保存在仓库外的 `~/.keeper`。按项目授权决定哪些内容可交给模型。
+
+## 当前边界
+
+- **0.4.1 可用于本地只读审查。** Python、JavaScript、TypeScript 支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
+
+[命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)
