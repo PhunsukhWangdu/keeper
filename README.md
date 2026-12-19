@@ -1,10 +1,26 @@
 # Keeper
 
+**把 diff 以外的相关代码带回审查现场。**
+
+Keeper finds related code outside a Git diff, even when a change removes the call. It checks the references in an AI review against the original snapshots.
+
 Keeper 0.4.0 · P4。用当前 AI 对话审查 Git 项目，程序核对证据、保留反馈和回放材料。默认只读、只报告，无需另购 API。
 
 [安装、Codex 提示词和日常操作](OPERATIONS.md) · [第三方独立验收提示词](ACCEPTANCE.md) · [架构与计划](Keeper.md)
 
 在仓库根目录执行 npm ci 和 npm run build 后即可使用。建议 Node.js 24 和 Git 2.35+。
+
+## 只改了面板，为什么队列和它对不上了？
+
+一个任务依赖 A，A 已经完成。队列说任务就绪，面板却说还得等。提交里只改了 `dashboard.py`，它删掉对公共函数的调用，把“所有依赖都已完成”写成了“没有依赖”。
+
+Keeper 从**修改前**的 `dashboard.py:5` 找到被删掉的调用，把这次没改的 `scheduling.py:1` 也带回审查。对照两处判断，就能看出哪种任务会被漏掉。
+
+![合成样例中，任务依赖已经完成。面板显示未就绪，队列显示已就绪。](docs/keeper.png)
+
+[下载单文件演示](https://github.com/PhunsukhWangdu/keeper/raw/refs/heads/main/docs/demo.html) 后用浏览器打开，切换改法 A 和 B，试试“依赖已完成 · 无空位”。空位会改变能否派发，但任务本身的就绪状态不该变。
+
+演示回放[合成样例](fixtures/k01.py)的运行结果。Keeper 提供关联证据，问题是否成立由审查者判断。[在本地复现](#安装与试跑)。
 
 ## P1 · 本地开发
 
