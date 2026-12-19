@@ -747,8 +747,15 @@ test('damaged feedback stays visible without hiding frozen evidence or becoming 
   assert.deepEqual(JSON.parse(cli(repo,['observations',a]).stdout),[])
   const [healthy]=JSON.parse(cli(repo,['sample']).stdout)
   assert.equal(cli(repo,['prefer',healthy.id,'tie']).status,0)
-  assert.match(cli(repo,['rsi','freeze'],{source:a,check:'cost',cases:[]}).stderr,/feedback/)
+  const cases=['dev','validation','sealed'].map((split,n)=>{
+    write('source.py','items = list(batch'+n+')')
+    const run=requestId(cli(repo,['review','--worktree','--mode','eval','--format','prompt']).stdout)
+    return {run,split,group:split,want:true,serious:false,basis:'Materializes the batch'}
+  })
+  const freeze=()=>cli(repo,['rsi','freeze'],{source:a,check:'cost',diagnosis:'Investigate scanning',cases})
+  assert.equal(freeze().status,1)
   assert.equal(feedback('second incident').status,0)
+  assert.equal(freeze().status,0)
   for(const args of [['report',a],['rsi','diagnose',a]]) {
     const response=JSON.parse(cli(repo,args).stdout)
     assert.equal(response.feedback[0].state,'damaged')
@@ -851,12 +858,41 @@ test('a saved comparison cannot collect a vote after losing its underlying answe
   const head=commit()
   const existing=new Set(readdirSync(home))
   const answer=()=>respond(repo,head,head,'eval',{findings:[],limitations:[]})
-  const first=answer()
-  answer()
+  const reports=[answer(),answer()]
   const [pair]=JSON.parse(cli(repo,['sample']).stdout)
   const db=new DatabaseSync(join(home,readdirSync(home).find(name=>!existing.has(name))))
   t.after(()=>db.close())
-  db.prepare("UPDATE runs SET result='{}' WHERE id=?").run(first.id)
-  assert.equal(cli(repo,['prefer',pair.id,'A']).status,1)
-  assert.equal(db.prepare('SELECT choice FROM comparisons WHERE id=?').get(pair.id).choice,null)
+  for (const {id} of reports) {
+    const {result}=db.prepare('SELECT result FROM runs WHERE id=?').get(id)
+    db.prepare("UPDATE runs SET result='{}' WHERE id=?").run(id)
+    assert.equal(cli(repo,['prefer',pair.id,'A']).status,1)
+    db.prepare('UPDATE runs SET result=? WHERE id=?').run(result,id)
+  }
+  assert.equal(cli(repo,['prefer',pair.id,'A']).status,0)
+})
+
+test('worktree mode evidence distinguishes links from executables without following targets',t=>{
+  const {repo,git,write,commit}=project(t)
+  write('hidden','target content')
+  commit()
+  symlinkSync('hidden',join(repo,'alias.py'))
+  git('add','alias.py')
+  for (const scope of ['--worktree','--staged']) {
+    const review=cli(repo,['review',scope])
+    assert.equal(JSON.parse(review.stdout).changes[0].modes.after,'120000')
+    assert.doesNotMatch(review.stdout,/target content/)
+  }
+})
+
+test('a literal lookup is independent of inherited path matching preferences',t=>{
+  const {repo,write,commit}=project(t)
+  write('Exact[1].py','x = 0')
+  const base=commit()
+  write('Exact[1].py','x = 1')
+  const id=requestId(run(repo,base,commit(),'--mode','daily','--format','prompt'))
+  for (const option of ['GIT_GLOB_PATHSPECS','GIT_ICASE_PATHSPECS']) {
+    const result=spawnSync(process.execPath,['dist/cli.js','show',id,'--repo',repo,'--path','Exact[1].py'],
+      {encoding:'utf8',env:{...process.env,[option]:'1'}})
+    assert.equal(result.stdout,'x = 1',result.stderr)
+  }
 })

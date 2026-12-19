@@ -20,7 +20,10 @@ function disk(root: string, path: string, algorithm: string): Entry | undefined 
   const file = join(root, path)
   const stat = lstatSync(file, { throwIfNoEntry: false })
   if (!stat) return
-  const mode = stat.mode & 0o111 ? '100755' : '100644'
+  // Git uses the owner's execute bit for regular files. A link has its
+  // own mode, independent of the access permissions of its target.
+  const mode = stat.isSymbolicLink() ? '120000' : !stat.isFile() ? 'unknown'
+    : stat.mode & 0o100 ? '100755' : '100644'
   const skip = (reason: string) => ({ mode, oid: 'unknown', data: { skip: reason } })
   if (!stat.isFile() || realpathSync.native(file) !== file) return skip('non-regular or indirect path')
   if (excluded(path)) return skip('excluded by path')
