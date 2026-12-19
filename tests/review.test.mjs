@@ -758,3 +758,18 @@ test('damaged feedback stays visible without hiding frozen evidence or becoming 
   assert.match(md,/second incident/)
   assert.equal(cli(repo,['replay',a]).status,0)
 })
+
+test('an initial task retains the root change regardless of Git log display settings', t => {
+  const {repo,write,commit,git}=project(t)
+  const task=JSON.parse(cli(repo,['plan','--intent','same rule']).stdout).id
+  write('first.py','limit = 0')
+  commit()
+  write('first.py','limit = 1')
+  commit()
+  git('config','log.showRoot','false')
+  const audit=JSON.parse(cli(repo,['audit']).stdout)
+  const history=JSON.parse(cli(repo,['review','--task',task,'--mode','daily']).stdout).scopeInput.history
+  assert.deepEqual(audit.repeated,[{path:'first.py',count:2}])
+  assert.deepEqual(history.commits,audit.commits)
+  assert.deepEqual(history.repeated,audit.repeated)
+})

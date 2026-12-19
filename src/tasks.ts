@@ -11,7 +11,7 @@ export function audit(git: Git, focus: string, base?: string, head = 'HEAD') {
   const commits: { id: string; paths: string[] }[] = []
   const counts = new Map<string,number>()
   if (end !== 'empty') {
-    const log = git.git(['log','--format=%x00%H','--name-only','--no-color','--no-relative',
+    const log = git.git(['log','--root','--format=%x00%H','--name-only','--no-color','--no-relative',
       '--no-renames','--no-show-signature','-z',revision,'--'])
     for (const block of log.split('\0\0')) {
       if (!block) continue
