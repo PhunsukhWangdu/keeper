@@ -171,3 +171,18 @@ k prefer COMPARISON A --note '解释了边界输入'
 同一输入有多次有效回答后，sample 从相邻回答随机抽一对有分歧的发现、一对相同发现（包括零发现）。展示共同范围、共同引用和匿名发现，遇损坏记录在标准错误流说明并跳过，手工复核模型文字中可能自报的身份。选 A、B、tie、both-wrong 或 unknown。跳过不影响开发。偏好只影响该项目的比较记录，不能用作事实判据。
 
 可选的 [post-commit 与 CI 示例](examples/review.sh) 使用同一 CLI。在目标项目根目录设置 KEEPER_CLI 为已构建的绝对路径，执行 sh /path/to/examples/review.sh origin/main HEAD。无参数比较 HEAD^ 和 HEAD，首次提交无父时明确失败。未自动安装，示例只生成本地 JSON，不要把私有内容输出到公开 CI 日志。用 python3 fixtures/task.py 重跑四次提交的合成身份、历史扫描和兼容写入对照。
+
+## P3 · 可选运行取证
+
+只在你明确批准的本地隔离环境使用。仅支持本地 Docker Unix socket、已有的可信 Linux Python 镜像（内含 /usr/local/bin/python，无生产凭据、预置卷或外部服务）和合成数据。首次先核对两个版本的入口和所选文件，授权仅限这一次命令。不会拉取镜像或在宿主上降级执行。
+
+```sh
+image=$(docker image inspect python:3.11-slim --format '{{.Id}}')
+npm run fixture:runtime -- "$image"
+npm run fixture:derived
+# 对自己已审阅和授权的合成项目，使用 daily 请求编号
+k probe RUN --allow-run --image "$image" --entry measure.py --include subject.py
+k observations RUN
+```
+
+两边分别启动临时容器，只向标准输入传入点名文件，两个版本都要可读。无宿主目录挂载，断网、非 root、只读根目录，临时文件 16 MiB、内存 128 MiB、1 CPU、32 个进程、入口 15 秒、每路输出上限 256 KiB。记录会保存原始输出，使用前排除私密材料。超时或异常记录 incomplete。observed 只表示进程正常退出。业务结果由独立断言核对，运行日志不改写审查结论。Docker 可用性及隔离配置由宿主维护，未覆盖任意不可信镜像和多租户。环境缺失时命令明确报错，请保留复现步骤与缺口，不推断通过。

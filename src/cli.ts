@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { probe } from './probe.js'
 import { audit } from './tasks.js'
 import { capture } from './local.js'
 import { repository } from './git.js'
@@ -14,6 +15,8 @@ const usage = `keeper <command> [--repo DIR]
   plan --intent TEXT
   audit --focus TEXT [--base REV] [--head REV]
   review --task ID [--head REV | --worktree] [--mode daily] [--format prompt]
+  probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
+  observations RUN
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after]
@@ -46,6 +49,7 @@ async function main() {
       repo: { type: 'string', default: '.' }, help: { type: 'boolean' },
       base: { type: 'string' }, head: { type: 'string' }, contract: { type: 'string' },
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
+      'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
       task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
@@ -57,6 +61,7 @@ async function main() {
   const { base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
   const repo = realpathSync.native(values.repo)
   const options = new Map([
+    ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side']],
     ['review', ['task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
@@ -104,6 +109,14 @@ async function main() {
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
     const run = store.load(id)
+    if (command === 'observations') return console.log(JSON.stringify(store.observations(id),null,2))
+    if (command === 'probe') {
+      if (run.request.mode !== 'daily') throw new Error('Use a daily review for runtime evidence')
+      const evidence = probe(restore(repo,run.request,store.snapshot(run.request)),{...values,allowRun:values['allow-run']})
+      store.observe(id,evidence)
+      if (evidence.state === 'incomplete') process.exitCode = 1
+      return console.log(JSON.stringify(evidence,null,2))
+    }
     if (command === 'show') {
       const { path, side = 'after' } = values
       if (!path || (side !== 'after' && side !== 'before') || run.request.mode !== 'daily') throw new Error(usage)

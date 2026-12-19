@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { snapshotId, type Local } from './local.js'
+import type { probe } from './probe.js'
 import { preferences } from './preferences.js'
 import { tasks } from './tasks.js'
 import { indexer } from './indexing.js'
@@ -29,6 +30,7 @@ export function openStore(repo: string) {
   const db = new DatabaseSync(file)
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, request TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, resultHash TEXT);
+    CREATE TABLE IF NOT EXISTS observations(run TEXT REFERENCES runs(id), data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);`)
 
@@ -100,6 +102,18 @@ export function openStore(repo: string) {
     db.prepare('INSERT INTO feedback(run,entry,fingerprint) VALUES(?,?,?)').run(id, data, hash(id, data))
   }
 
+  function observe(id:string, value:ReturnType<typeof probe>) {
+    const data = JSON.stringify(value)
+    db.prepare('INSERT INTO observations VALUES(?,?,?)').run(id,data,hash(id,data))
+  }
+
+  function observations(id:string) {
+    return db.prepare('SELECT * FROM observations WHERE run=? ORDER BY rowid').all(id).map(row=>{
+      if (hash(id,String(row.data)) !== row.fingerprint) throw new DamagedRecord('Damaged observation')
+      return JSON.parse(String(row.data))
+    })
+  }
+
   function available(id: string) {
     try { return load(id) } catch (error) {
       if (error instanceof DamagedRecord || error instanceof SyntaxError) return
@@ -116,7 +130,7 @@ export function openStore(repo: string) {
       } catch { return { id, status: 'damaged' } }
     })
   }
-  return { tasks: tasks(db, hash), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { observe, observations, tasks: tasks(db, hash), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>
