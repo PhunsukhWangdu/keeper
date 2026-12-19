@@ -193,11 +193,15 @@ try {
   const previous=process.argv[2]
   if (previous) {
     const old=(args,input)=>run(args,input,false,previous)
-    const head=commit('def archive_key(order): return order.ref')
-    const original=old([...review(head),'--selected','--format','prompt'])
-    const first=original.match(/"requestId":"([^"]+)"/)[1]
-    const second=old(['replay',first]).match(/"requestId":"([^"]+)"/)[1]
-    for (const id of [first,second]) old(['answer',id,'--model',id],{requestId:id,findings:[],limitations:[]})
+    function oldPair(head) {
+      const original=old([...review(head),'--selected','--format','prompt'])
+      const first=original.match(/"requestId":"([^"]+)"/)[1]
+      const second=old(['replay',first]).match(/"requestId":"([^"]+)"/)[1]
+      for (const id of [first,second]) old(['answer',id,'--model',id],{requestId:id,findings:[],limitations:[]})
+      return {original,first,compare:()=>old(rsi('models'),{
+        baseline:first,candidate:second,required:[],serious:[],before:{},after:{}})}
+    }
+    const {original,first,compare}=oldPair(commit('def archive_key(order): return order.ref'))
     // Only the old client can turn a reserved variant into development data.
     // The pending choice relies on a different variant of the same incident.
     const archiveTrial=(validation,name)=>cmd(rsi('freeze'),{source,check:'identity',diagnosis:'Archive',
@@ -208,7 +212,7 @@ try {
     cmd(rsi('trial',otherRound),{action:'extend',term:'identity',hypothesis:'Retain existing signals.'})
     cmd(rsi('shadow',otherRound),{run:daily})
     assert.equal(cmd(rsi('judge',otherRound),{preference:'candidate',note:'Before exposure'}).eligible,true)
-    old(rsi('models'),{baseline:first,candidate:second,required:[],serious:[],before:{},after:{}})
+    compare()
     run(rsi('select',otherRound,'--approve'),{note:'After related exposure'},true)
     const copied=run(['replay',first])
     const copyId=copied.match(/"requestId":"([^"]+)"/)[1]
@@ -219,7 +223,11 @@ try {
     assert.equal(restored.version,cmd(['report',source]).version)
     const reserve=runId=>({source,check:'identity',diagnosis:'Independent holdout',
       cases:[...labels,{...cleanSeal,group:'archive',run:runId}]})
-    run(rsi('freeze'),reserve(packet(head)),true)
+    // A separate input has never been reserved. Only the legacy comparison
+    // can disqualify it as a fresh holdout under a new request ID.
+    const used=commit('def ledger_key(entry): return entry.ref')
+    oldPair(used).compare()
+    run(rsi('freeze'),reserve(packet(used)),true)
     cmd(rsi('freeze'),reserve(packet(commit('def stamp_key(order): return order.stamp'))))
   }
   console.log(JSON.stringify({rounds,modelAdapterSimulation:metrics,events:log.events.map(e=>e.kind)},null,2))
