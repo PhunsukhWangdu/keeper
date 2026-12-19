@@ -33,45 +33,26 @@ function fingerprint(text:string) {
 
 // Every exposure goes through the same project ledger. A daily probe counts even if it made no report.
 function partitions(events:Event[]) {
-  const exposed = new Set<string>(), reserved = new Set<string>(), groups = new Set<string>(), held = new Set<string>()
-  const development = new Set<string>(), developmentGroups = new Set<string>()
+  const used:Record<Split,Set<string>> = {dev:new Set(),validation:new Set(),sealed:new Set()}
   const opened = new Set(events.filter(e=>e.kind==='judge').map(e=>e.id))
   for (const event of events) {
-    if (event.kind==='shadow' || event.kind==='models') {
-      exposed.add(event.key)
-      development.add(event.key)
-    }
+    if (event.kind==='shadow' || event.kind==='models') used.dev.add(event.key)
     if (event.kind!=='freeze') continue
     const {sourceKey,inputs,cases:labels} = event.round
-    exposed.add(sourceKey)
-    development.add(sourceKey)
+    used.dev.add(sourceKey)
     labels.forEach((label,i)=>{
-      exposed.add(inputs[i])
-      groups.add(label.group)
-      if (label.split!=='validation') {
-        development.add(inputs[i])
-        developmentGroups.add(label.group)
-      }
-      if (label.split==='sealed' && !opened.has(event.id)) {
-        reserved.add(inputs[i])
-        held.add(label.group)
-      }
+      const split = label.split==='sealed' && opened.has(event.id) ? 'dev' : label.split
+      used[split].add(inputs[i])
+      used[split].add('group:'+label.group)
     })
   }
-  function reveal(key:string,group?:string) {
-    if (reserved.has(key) || (group && held.has(group))) throw new Error('Reserved for independent evaluation')
-    exposed.add(key)
+  return function checkPartition(split:Split,key:string,group?:string) {
+    const matches = (prior:Split)=>used[prior].has(key) || (group && used[prior].has('group:'+group))
+    if (matches('sealed')) throw new Error('Reserved for independent evaluation')
+    if (split!=='validation' && matches('validation')) throw new Error('Reserved for validation')
+    if (split!=='dev' && matches('dev')) throw new Error('Previously exposed development input or group')
     return key
   }
-  function validate(key:string,group:string) {
-    if (development.has(key) || developmentGroups.has(group))
-      throw new Error('Exposed development material cannot count as validation')
-    reveal(key,group)
-  }
-  function seal(key:string, group:string) {
-    if (exposed.has(key) || groups.has(group)) throw new Error('Previously exposed input cannot be sealed')
-  }
-  return {reveal,seal,validate}
 }
 
 function active(events:Event[]) {
@@ -130,7 +111,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   const partition = partitions(events)
   if (action === 'models') {
     const result = compareModels(store,data)
-    const key = partition.reveal(fingerprint(input(result.before.id,'eval')))
+    const key = partition('dev',fingerprint(input(result.before.id,'eval')))
     return record({id,time,kind:'models',key,result})
   }
   if (action === 'freeze') {
@@ -142,7 +123,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     if (!Array.isArray(data.cases)) throw new Error('Expected cases')
     const groups = new Map<string,string>()
     const inputs:string[] = []
-    const sourceKey = partition.reveal(fingerprint(input(source,incident.request.mode)))
+    const sourceKey = partition('dev',fingerprint(input(source,incident.request.mode)))
     const cases = data.cases.map((item:Label)=>{
       const {group,split,want,serious,basis} = item
       const run = requireText(item.run)
@@ -154,9 +135,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
       if (key === sourceKey && split !== 'dev') throw new Error('Source belongs to development')
       if (inputs.includes(key) || (groups.has(group) && groups.get(group)!==split))
         throw new Error('Duplicate input or incident split across partitions')
-      if (split==='sealed') partition.seal(key,group)
-      else if (split==='validation') partition.validate(key,group)
-      else partition.reveal(key,group)
+      partition(split,key,group)
       groups.set(group,split)
       inputs.push(key)
       return {run,group,split,want,serious,basis}
@@ -206,6 +185,10 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   }
   if (parent !== round.parent || round.version !== version || history.some(e=>e.kind==='select'))
     throw new Error('Inactive round or baseline changed')
+  // Older ledgers may have exposed validation data after a round was frozen.
+  round.cases.forEach((label,i)=>{
+    if (label.split==='validation') partition('validation',round.inputs[i],label.group)
+  })
   const trial = history.find(e=>e.kind==='trial')
   if (action === 'trial' && !trial) {
     const action = data.action
@@ -220,7 +203,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     const run = requireText(data.run)
     const begin = performance.now()
     const text = input(run,'daily')
-    const key = partition.reveal(fingerprint(text))
+    const key = partition('dev',fingerprint(text))
     const before = requested(text,round.baseline), after = requested(text,[...round.baseline,trial.change])
     return record({id,time,kind:'shadow',run,key,before,after,elapsedMs:performance.now()-begin})
   }

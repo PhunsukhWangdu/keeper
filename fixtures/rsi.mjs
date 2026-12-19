@@ -67,11 +67,26 @@ try {
     }
     seal.run += ' '
     const {id}=cmd(rsi('freeze'),suite)
+    if (action==='extend') {
+      const held=labels[2], fresh=packet(commit('def tax_key(item): return item.code'))
+      const reserve={...seal,group:'tax',run:fresh}
+      const retry={...suite,cases:[labels[0],labels[3],reserve]}
+      for (const dev of [held,{...held,run:packet(examples[2][2]),group:'other'},{...held,run:packet(other)}]) {
+        run(rsi('freeze'),{...retry,cases:[...retry.cases,{...dev,split:'dev'}]},true)
+      }
+      const replay=create(['replay',held.run])
+      submit(held.run,'validation control',[])
+      submit(replay,'validation alternative',[])
+      cmd(['feedback',held.run,'missed','--note','Invoice identity not investigated.'])
+      run(rsi('freeze'),{...retry,source:held.run},true)
+      run(rsi('models'),{baseline:held.run,candidate:replay,required:[],serious:[],before:{},after:{}},true)
+    }
     const change={action,term:'identity',hypothesis:'Find identity decisions named without hash or key.'}
     const trial=cmd(rsi('trial',id),change)
     assert.ok(trial.validation.metrics.improved)
     run(rsi('trial',id),change,true)
     run(rsi('select',id,'--approve'),{note:'premature'},true)
+    if (action==='extend') run(rsi('shadow',id),{run:packet(examples[2][2],'daily')},true)
     const shadow=cmd(rsi('shadow',id),{run:daily})
     assert.ok(!shadow.before && shadow.after)
     const decision=cmd(rsi('judge',id),{preference:'candidate',note:'Simulated operator prefers the new method.'})
