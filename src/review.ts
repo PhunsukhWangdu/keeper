@@ -80,6 +80,11 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+// Both reporting and comparison treat citations as a set.
+export function findingKey(f: { decision:string; scenario:string; impact:string; refs:unknown[] }) {
+  return JSON.stringify([f.decision, f.scenario, f.impact, [...new Set(f.refs.map(r => JSON.stringify(r)))].sort()])
+}
+
 // Model output is untrusted. A matching quote verifies only a location, never a conclusion.
 function check({ evidence, read }: Context, mode: Mode, answer: Record<string, unknown>) {
   const snippets = [...evidence.changes.flatMap(change => change.versions),
@@ -156,7 +161,7 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
       throw error
     }
   }).filter(f => {
-    const key = JSON.stringify([f.decision, f.scenario, f.impact, [...new Set(f.refs.map(r => JSON.stringify(r)))].sort()])
+    const key = findingKey(f)
     if (seen.has(key)) return false
     seen.add(key)
     return true

@@ -1,26 +1,33 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Result, Request } from './review.js'
+import { findingKey, type Result, type Request } from './review.js'
 
 type Answers = Result['findings']
 function blind(findings: Answers) {
   return findings.map(({id,...f})=>f)
 }
 function signature(findings: Answers) {
-  return JSON.stringify(blind(findings).map(f=>JSON.stringify({...f,refs:f.refs.map(r=>JSON.stringify(r)).sort()})).sort())
+  return JSON.stringify(findings.map(findingKey).sort())
 }
 
-export function preferences(db: DatabaseSync, load: (id:string)=>{request:Request;result:Result|null}) {
+export function preferences(db: DatabaseSync, load: (id:string)=>{request:Request;result:Result|null}|undefined) {
   db.exec('CREATE TABLE IF NOT EXISTS comparisons(id TEXT PRIMARY KEY, a TEXT, b TEXT, choice TEXT, note TEXT, UNIQUE(a,b))')
-  function sample() {
+  function sample(warn: (text:string)=>void) {
+    let damaged = 0
     const groups = new Map<string, {id:string; answers:Answers}[]>()
     for (const row of db.prepare('SELECT id FROM runs WHERE result IS NOT NULL ORDER BY rowid').iterate()) {
-      const {request,result} = load(String(row.id))
+      const run = load(String(row.id))
+      if (!run) {
+        damaged++
+        continue
+      }
+      const {request,result} = run
       if (!result || result.errors.length) continue
       const group = groups.get(request.digest) ?? []
       group.push({id:request.id,answers:result.findings})
       groups.set(request.digest, group)
     }
+    if (damaged) warn('Skipped damaged review records: ' + damaged)
     type Item = {left:string;right:string}
     const selected = new Map<boolean, Item>()
     const seen = new Map<boolean, number>()
@@ -46,10 +53,14 @@ export function preferences(db: DatabaseSync, load: (id:string)=>{request:Reques
         + pair + ')').run(randomUUID(),a,b,...values)
       const row = db.prepare('SELECT * FROM comparisons WHERE ' + pair).get(...values)
       if (!row || row.choice !== null) return []
-      const A = blind(load(String(row.a)).result!.findings), B = blind(load(String(row.b)).result!.findings)
+      const first = load(String(row.a)), second = load(String(row.b))
+      if (!first?.result || !second?.result) throw new Error('Comparison unavailable')
+      const { range, changes, gaps, related, contract } = first.request.evidence
+      const scope = {range, changes, gaps, related, contract}
+      const A = blind(first.result.findings), B = blind(second.result.findings)
       const facts = B.flatMap(f=>f.refs).map(r=>JSON.stringify(r))
       const shared = A.flatMap(f=>f.refs).filter(r=>facts.includes(JSON.stringify(r)))
-      return [{ id:row.id, shared, A, B }]
+      return [{ id:row.id, scope, shared, A, B }]
     })
   }
   function prefer(id:string,choice:string,note:string) {

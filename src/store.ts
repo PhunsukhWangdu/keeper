@@ -10,6 +10,8 @@ import { indexer } from './indexing.js'
 import { repository } from './git.js'
 import type { Feedback, Request, Result } from './review.js'
 
+class DamagedRecord extends Error {}
+
 export function openStore(repo: string) {
   const { containsStorage, identity } = repository(repo).project()
   const home = resolve(process.env.KEEPER_HOME || join(homedir(), '.keeper'))
@@ -40,7 +42,7 @@ export function openStore(repo: string) {
     if (request.id !== id || hash(id, String(row.request)) !== row.fingerprint ||
         (row.result !== null && (result?.requestId !== id || !result.bound ||
           hash(id, String(row.result)) !== row.resultHash)) || (row.result === null && row.resultHash !== null)) {
-      throw new Error('Damaged review record')
+      throw new DamagedRecord('Damaged review record')
     }
     return { request, result }
   }
@@ -51,7 +53,7 @@ export function openStore(repo: string) {
     const { request, result } = record(id, row)
     const feedback: Feedback[] = db.prepare('SELECT entry,fingerprint FROM feedback WHERE run=? ORDER BY rowid')
       .all(id).map(r => {
-        if (hash(id, String(r.entry)) !== r.fingerprint) throw new Error('Damaged feedback')
+        if (hash(id, String(r.entry)) !== r.fingerprint) throw new DamagedRecord('Damaged feedback')
         return JSON.parse(String(r.entry))
       })
     return { request, result, feedback }
@@ -98,6 +100,13 @@ export function openStore(repo: string) {
     db.prepare('INSERT INTO feedback(run,entry,fingerprint) VALUES(?,?,?)').run(id, data, hash(id, data))
   }
 
+  function available(id: string) {
+    try { return load(id) } catch (error) {
+      if (error instanceof DamagedRecord || error instanceof SyntaxError) return
+      throw error
+    }
+  }
+
   function list() {
     return db.prepare('SELECT * FROM runs ORDER BY rowid DESC').all().map(row => {
       const id = String(row.id)
@@ -107,7 +116,7 @@ export function openStore(repo: string) {
       } catch { return { id, status: 'damaged' } }
     })
   }
-  return { tasks: tasks(db), preferences: preferences(db, load), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { tasks: tasks(db), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>

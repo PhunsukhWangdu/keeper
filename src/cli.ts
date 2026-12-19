@@ -98,7 +98,7 @@ async function main() {
   try {
     if (command === 'plan') return console.log(JSON.stringify(store.tasks.plan(repository(repo),store.index,values.intent)))
     if (command === 'audit') return console.log(JSON.stringify(audit(repository(repo),values.focus ?? 'architecture',base,head),null,2))
-    if (command === 'sample') return console.log(JSON.stringify(store.preferences.sample(),null,2))
+    if (command === 'sample') return console.log(JSON.stringify(store.preferences.sample(console.error),null,2))
     if (command === 'prefer') return console.log(JSON.stringify(store.preferences.prefer(id,kind,note)))
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))

@@ -667,3 +667,27 @@ test('all entry points see the same changes, and agreeing zero reports are eligi
   assert.deepEqual([pair.A,pair.B],[[],[]])
   assert.equal(cli(repo,['prefer',pair.id,'tie']).status,0)
 })
+
+test('sampling distinguishes citation sets from disagreements and isolates malformed records', t => {
+  const {repo, write, commit} = project(t)
+  write('use.py','cost = 1')
+  const base=commit()
+  write('use.py','cost = 2')
+  const head=commit()
+  const existing = new Set(readdirSync(home))
+  const r = {side:'after',path:'use.py',line:1,quote:'cost = 2'}
+  const f = {decision:'Cost',scenario:'one',impact:'increased',refs:[r]}
+  const broken = respond(repo,base,head,'daily',{findings:[],limitations:[]})
+  for (const finding of [f,{...f,refs:[r,r]},{...f,impact:'doubled'}]) {
+    respond(repo,base,head,'eval',{findings:[finding],limitations:[]})
+  }
+  const db = new DatabaseSync(join(home,readdirSync(home).find(path=>!existing.has(path))))
+  db.prepare("UPDATE runs SET result='{}' WHERE id=?").run(broken.id)
+  db.close()
+  const result = cli(repo,['sample'])
+  assert.match(result.stderr,/damaged/)
+  const [conflict,control] = JSON.parse(result.stdout)
+  assert.notEqual(conflict.A[0].impact,conflict.B[0].impact)
+  assert.equal(control.A[0].impact,control.B[0].impact)
+  assert.equal(control.scope.range.after,head)
+})
