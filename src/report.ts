@@ -29,6 +29,8 @@ export function report({ request, result, feedback }: Run, format = 'json') {
     `变更文件 ${changes.length}/${evidence.changedCount}`, `契约 ${contract?.path ?? '未提供'}`,
     ...changes.flatMap(c => c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)),
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
+    ...(evidence.scopeInput?.task ? ['任务编号 ' + evidence.scopeInput.task] : []),
+    ...(evidence.scopeInput?.history?.commits ?? []).map(c => c.id + ' ' + c.paths.join(', ')),
     ...(evidence.scopeInput?.intent ? ['任务 ' + evidence.scopeInput.intent] : []),
     ...(evidence.checks ?? []).map(c => [c.name, c.state, c.reason].join(' ')),
     ...(evidence.local?.included ?? []).map(p => '已纳入 ' + p),

@@ -32,8 +32,8 @@ function disk(root: string, path: string, algorithm: string): Entry | undefined 
   return { mode, oid, data: readable(path, data) }
 }
 
-export function capture(git: Git, kind: Local['kind'], ref: string, include: string[]): Local {
-  const base = git.baseline(ref)
+export function capture(git: Git, kind: Local['kind'], ref: string, include: string[], initial = false): Local {
+  const base = initial ? 'empty' : git.baseline(ref)
   const before = git.tree(base)
   const files = new Map<string, Entry>()
   for (const line of git.git(['ls-files', '-z', '--full-name', '--stage', '--', ':/']).split('\0').filter(Boolean)) {
@@ -48,7 +48,7 @@ export function capture(git: Git, kind: Local['kind'], ref: string, include: str
     '--ita-invisible-in-index', '--diff-filter=AD', '--', ':/']).split('\0')
   const staged = new Map<string, string>()
   for (let i = 0; i + 1 < statuses.length; i += 2) staged.set(statuses[i+1], statuses[i])
-  const current = base === 'empty' || ref === 'HEAD' ? before : git.tree(git.baseline('HEAD'))
+  const current = ref === 'HEAD' ? before : git.tree(git.baseline('HEAD'))
   for (const path of files.keys()) {
     if (current.has(path)) {
       if (kind === 'staged' && staged.get(path) === 'D') files.delete(path)

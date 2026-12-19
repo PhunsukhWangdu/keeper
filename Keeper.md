@@ -498,3 +498,7 @@ node dist/cli.js review --repo "$sample" --base main --head variant-1 --contract
 | 《Software Engineering at Google》《A Philosophy of Software Design》《Refactoring》《Domain-Driven Design》《Release It!》 | 关注变化成本、信息隐藏、领域语义与故障恢复。SOLID、KISS、DRY、YAGNI 用来提出问题，不直接发出禁令 |
 
 两篇论文没有直接验证 Keeper 的跨仓代码审查效果。分阶段实现、偏好的权限边界和发布条件是本项目的设计选择，效果由真实案例决定。
+
+## P2 实现记录
+
+P1 独立验收基线为 keeper-stable-p1（6ff5966）。P2 使用项目内的任务记录绑定起点和意图。日常审查附加 Git 历史，评测保留固定材料。采样以同一摘要的相邻报告为单位，分歧和一致分别随机抽取。仅比较发现，未把运行失败、未裁决问题或偏好计作事实。任务和比较使用独立小表，升级创建空表，回退旧程序可继续读旧运行。任务示例采用独立 Python 断言，错误和合理分支均为四次提交。

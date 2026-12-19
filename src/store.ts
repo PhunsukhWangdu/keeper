@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { snapshotId, type Local } from './local.js'
+import { preferences } from './preferences.js'
+import { tasks } from './tasks.js'
 import { indexer } from './indexing.js'
 import { repository } from './git.js'
 import type { Feedback, Request, Result } from './review.js'
@@ -105,7 +107,7 @@ export function openStore(repo: string) {
       } catch { return { id, status: 'damaged' } }
     })
   }
-  return { snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { tasks: tasks(db), preferences: preferences(db, load), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>

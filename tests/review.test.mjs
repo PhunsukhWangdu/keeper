@@ -604,3 +604,65 @@ test('intent on a tracked file preserves a staged deletion and local inventory s
   assert.match(cli(repo,['report',requestId(prompt),'--format','markdown']).stdout,/已纳入 more\.py/)
   assert.doesNotMatch(cli(repo,args).stdout,/more\.py/)
 })
+
+test('a task keeps the initial decision and all commits, with anonymous feedback on paired reports', t => {
+  const {repo, write, commit} = project(t)
+  write('terms.txt','Only customer number determines identity. Read old files but never write legacy format.')
+  write('ledger.py','def key(n,trace): return n')
+  write('view.py','def lookup(n,trace): return key(n,trace)')
+  write('storage.py','def save(n): return modern(n)')
+  const base = commit()
+  const task = JSON.parse(cli(repo,['plan','--intent','read old records without changing identity']).stdout)
+  const line = 'def key(n,trace): return (n,trace)'
+  write('ledger.py',line)
+  commit()
+  write('view.py','def lookup(n,trace): return n')
+  commit()
+  write('storage.py','def save(n): return legacy(n) if scan_all_history() else modern(n)')
+  commit()
+  const head = commitWithView()
+  function commitWithView(){
+    write('view.py','def lookup(n,trace): return str(n)')
+    return commit()
+  }
+  const audit=JSON.parse(cli(repo,['audit','--focus','identity','--base',base]).stdout)
+  assert.equal(audit.commits.length,4)
+  assert.equal(audit.repeated[0].path,'view.py')
+  const prompt = cli(repo,['review','--task',task.id,'--mode','daily','--format','prompt','--contract','terms.txt']).stdout
+  assert.ok(prompt.includes(line) && prompt.includes('scan_all_history') && prompt.includes('str(n)'))
+  const first = requestId(prompt)
+  const f = {decision:'diagnostics in key',scenario:'retry',impact:'double count',refs:[
+    {side:'after',path:'ledger.py',line:1,quote:line}]}
+  const answer = (id, findings, model) => JSON.parse(cli(repo,['answer',id,'--model',model],{requestId:id,findings,limitations:[]}).stdout)
+  const initial = answer(first,[f],'model-alpha')
+  assert.deepEqual(initial.evidence.range,{base,before:base,after:head})
+  const second = requestId(cli(repo,['replay',first]).stdout)
+  answer(second,[],'model-beta')
+  const pairs = cli(repo,['sample']).stdout
+  assert.ok(!pairs.includes(first) && !pairs.includes(second) && !pairs.includes('model-'))
+  const [pair] = JSON.parse(pairs)
+  assert.equal(pair.A.length + pair.B.length,1)
+  assert.equal(cli(repo,['prefer',pair.id,'both-wrong']).status,0)
+  assert.equal(cli(repo,['prefer',pair.id,'A']).status,1)
+  assert.deepEqual(JSON.parse(cli(repo,['sample']).stdout),[])
+  assert.deepEqual(JSON.parse(cli(repo,['report',first]).stdout),initial)
+})
+
+test('all entry points see the same changes, and agreeing zero reports are eligible for blind comparison', t => {
+  const {repo,write,commit} = project(t)
+  write('src.py','x=1')
+  const base=commit()
+  write('src.py','x=2')
+  const head=commit()
+  const result=execFileSync('sh',[resolve('examples/review.sh'),base,head],{cwd:repo,
+    env:{...process.env,KEEPER_CLI:resolve('dist/cli.js')},encoding:'utf8'})
+  assert.deepEqual(JSON.parse(result),JSON.parse(run(repo,base,head,'--mode','daily')))
+  const empty={findings:[],limitations:[]}
+  respond(repo,base,head,'eval',empty)
+  respond(repo,base,head,'daily',empty)
+  assert.deepEqual(JSON.parse(cli(repo,['sample']).stdout),[])
+  respond(repo,base,head,'eval',empty)
+  const [pair]=JSON.parse(cli(repo,['sample']).stdout)
+  assert.deepEqual([pair.A,pair.B],[[],[]])
+  assert.equal(cli(repo,['prefer',pair.id,'tie']).status,0)
+})

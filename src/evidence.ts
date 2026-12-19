@@ -1,6 +1,7 @@
 import { excluded, readable } from './content.js'
 import { snapshotId, type Local } from './local.js'
 import type { Index } from './indexing.js'
+import type { audit } from './tasks.js'
 import { checks } from './checks.js'
 import { repository } from './git.js'
 import { language, sites, type Site } from './symbols.js'
@@ -19,12 +20,13 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { intent?: string; disabled?: string[]; task?: string; history?: string[] }
+export type Scope = { intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
   const git = repository(cwd)
-  const range = local ? { base: local.base, before: local.base, after: snapshotId(local) } : git.range(base, head)
+  const range = local ? { base: local.base, before: local.base, after: snapshotId(local) } : scope.task && base === 'empty'
+    ? {base, before:base, after:git.baseline(head)} : git.range(base, head)
   const before = git.tree(range.before)
   const after = local ? new Map(before) : git.tree(range.after)
   for (const [path, entry] of local?.delta ?? []) {

@@ -152,3 +152,22 @@ Keeper 0.0.3 使用两个无对话历史的云端 Codex 会话，每个会话只
 ### P0.5 复验记录
 
 在 f8f0644 的合成仓库上用两个无开发历史的独立 Codex 上下文分别接收一份 eval 提示，要求禁用工具。错误版报告一项风险，五处引用通过核对。合理版零发现，因调用方和输入类型未见而标为 incomplete。会话未使用工具，未验证宿主强制禁用能力、具体模型构建号及费用。另测八个并发回答只有一个入库，十六条并发反馈全部保留。后续版本请重新评测。
+
+## P2 · 审查整个任务
+
+沿用上文 k 函数。任务开始时记录目标和基线，输出候选入口与已有文档。改完后显式选择任务，避免多个分支互相借用意图。
+
+```sh
+k plan --intent '统一入口判断，保留独立执行条件'
+k review --task TASK --worktree --mode daily --format prompt
+k review --task TASK --head HEAD --mode daily --format prompt
+k audit --focus '重复修复和状态写入' --base origin/main --head HEAD
+k sample
+k prefer COMPARISON A --note '解释了边界输入'
+```
+
+将 TASK、COMPARISON 换成前一步输出的编号。任务审查固定任务起点和目标，日常提示还附带期间各提交与文件。与任务起点不在同一历史链时需重新核对范围。审查暂存区仍只比较 HEAD，使用 --intent。audit 缺省沿 HEAD 可见历史，返回多次修改的路径，交给当前对话按 focus 继续查证，合并提交可能没有文件明细。不会推断修改次数多就有问题。
+
+同一输入有多次有效回答后，sample 从相邻回答随机抽一对有分歧的发现、一对相同发现（包括零发现）。只展示共同引用和匿名发现，手工复核模型文字中可能自报的身份。选 A、B、tie、both-wrong 或 unknown。跳过不影响开发。偏好只影响该项目的比较记录，不能用作事实判据。
+
+可选的 [post-commit 与 CI 示例](examples/review.sh) 使用同一 CLI。在目标项目根目录设置 KEEPER_CLI 为已构建的绝对路径，执行 sh /path/to/examples/review.sh origin/main HEAD。无参数比较 HEAD^ 和 HEAD，首次提交无父时明确失败。未自动安装，示例只生成本地 JSON，不要把私有内容输出到公开 CI 日志。用 python3 fixtures/task.py 重跑四次提交的合成身份、历史扫描和兼容写入对照。
