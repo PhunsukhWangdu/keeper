@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 416" role="img" aria-labelledby="name desc">
+  <title id="name">Keeper · From a deleted call to the rule outside the diff</title>
+  <desc id="desc">The deleted is_ready call on line five of dashboard.py points to its unchanged definition on line one of scheduling.py.</desc>
+  <defs>
+    <pattern id="dots" width="19" height="19" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#7ca6b4" opacity=".32"/>
+    </pattern>
+    <linearGradient id="panel" x2="1" y2="1">
+      <stop stop-color="#203345"/><stop offset="1" stop-color="#142532"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2=".6">
+      <stop stop-color="#8de5ce"/><stop offset="1" stop-color="#28595a"/>
+    </linearGradient>
+    <linearGradient id="wire" x2="0" y2="1">
+      <stop stop-color="#ffad95"/><stop offset=".85" stop-color="#88f0cf"/>
+    </linearGradient>
+    <g id="plus" stroke="#7c9daa" stroke-width="1.5"><path d="M-5 0h10M0-5v10"/></g>
+    <g id="file" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+      <path d="M1 1h11l6 6v16H1zM12 1v7h6M5 13h9m-9 5h6"/>
+    </g>
+  </defs>
+  <rect width="660" height="416" rx="18" fill="#0e1b25"/>
+  <rect x="8" y="8" width="644" height="400" fill="url(#dots)"/>
+  <use href="#plus" x="20" y="20"/><use href="#plus" x="640" y="20"/>
+  <use href="#plus" x="20" y="396"/><use href="#plus" x="640" y="396"/>
+  <g font-family="Menlo,Consolas,monospace">
+    <g transform="translate(44 42)">
+      <rect x="10" y="10" width="464" height="142" rx="12" fill="#08151e" stroke="#334350"/>
+      <rect width="464" height="142" rx="12" fill="url(#panel)" stroke="#4c6272"/>
+      <use href="#file" x="22" y="16" color="#a9c1d1"/>
+      <text x="55" y="34" font-size="19" fill="#ecf3f6">dashboard.py</text>
+      <text x="442" text-anchor="end" y="34" font-size="13" letter-spacing="1.8" fill="#ffb59e">IN DIFF</text>
+      <path d="M0 53H464" stroke="#3a5365"/>
+      <path d="M0 60H464v36H0z" fill="#ff8769" opacity=".11"/>
+      <g font-size="17">
+        <text x="22" y="84" fill="#ffb59e">5  − ready = <tspan font-weight="bold">is_ready</tspan>(job, finished)</text>
+        <text x="22" y="121" fill="#a9c1d1">2  + ready = job["state"] == …</text>
+      </g>
+    </g>
+    <path d="M438 120H560Q579 120 579 139V192Q579 212 560 212H100Q81 212 81 231V316Q81 333 98 333H145" stroke="url(#wire)" stroke-width="2.5" fill="none" stroke-dasharray="6 5"/>
+    <circle cx="438" cy="120" r="10" fill="#ff9880" fill-opacity=".2"/><circle cx="438" cy="120" r="5" fill="#ffb599"/>
+    <path d="m133 326 12 7-12 7" fill="none" stroke="#8de5ce" stroke-width="2.5"/>
+    <rect x="221" y="196" width="218" height="32" rx="16" fill="#102c30" stroke="#3d665e"/>
+    <text x="330" text-anchor="middle" y="217" fill="#98ead6" font-size="14" letter-spacing="1">before → is_ready</text>
+    <g transform="translate(154 250)">
+      <rect x="9" y="9" width="460" height="123" rx="12" fill="#071820" stroke="#244749"/>
+      <rect width="460" height="123" rx="12" fill="url(#panel)" stroke="url(#edge)" stroke-width="1.5"/>
+      <use href="#file" x="22" y="16" color="#89e6cb"/>
+      <text x="55" y="34" font-size="19" fill="#ecf3f6">scheduling.py</text>
+      <text x="438" text-anchor="end" y="34" font-size="13" letter-spacing="1.8" fill="#8de5ce">UNCHANGED</text>
+      <path d="M0 53H460" stroke="#35515d"/>
+      <text x="22" y="88" font-size="18" fill="#8de5ce">1   def <tspan font-weight="bold">is_ready</tspan>(job, finished):</text>
+    </g>
+  </g>
+</svg>

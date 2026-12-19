@@ -1,17 +1,60 @@
-<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Keeper · 只改了一个文件，为什么面板错了？</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#101d29;color:#f6f4ed;font:17px/1.6 "PingFang SC","Microsoft Yahei",sans-serif}main{max-width:1120px;padding:35px 5%;margin:auto}
-header,footer,.flex{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{border-bottom:1px solid #43525e;padding-bottom:15px;color:#8de5ce;font:600 17px Menlo,monospace;letter-spacing:1px}header small{color:#bdcada;font-weight:400;letter-spacing:0}h1{font-size:clamp(28px,3.5vw,41px);line-height:1.28;margin:25px 0 8px;letter-spacing:-.02em}p{margin:0;color:#c4d0d9}nav{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 15px}button,select{padding:9px 15px;font:inherit;font-size:15px;background:transparent;color:#cbd6e0;border:1px solid #536776;border-radius:5px;cursor:pointer}button[aria-pressed=true]{color:#14293a;background:#99ead4;font-weight:bold;border-color:#99ead4}select{margin-left:auto;background:#172a3b}section{border:1px solid #435968;border-radius:9px;overflow:hidden;background:#192b3c}article{padding:19px 24px}article+article{border-top:1px solid #435968}b,code{font:600 16px/1.6 Menlo,monospace}code{display:block;margin-top:6px;color:#ffb6a5;font-size:clamp(14px,1.65vw,19px);overflow-wrap:anywhere}span{color:#acc1d2;font-size:15px}.green,article+article code,a{color:#8de5ce}#result{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:18px 0}#result div{padding-left:16px;border-left:3px solid #476577}strong{display:block;font-size:23px}aside{background:#ffe4d8;color:#542b22;padding:14px 20px;border-radius:6px;font-weight:600}aside.ok{background:#c1f0e5;color:#123f35}footer{font-size:13px;color:#a7bacb;margin-top:18px}a{text-underline-offset:3px}@media(max-width:660px){main{padding:22px 4%}select{width:100%}button{flex:1;padding:8px 4px}article{padding:13px}strong{font-size:18px}#result div{padding-left:9px}span{font-size:13px}b{font-size:14px}}
+<!DOCTYPE html><html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Keeper · 只改了一个文件，为什么面板错了？</title>
+
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101d29;color:#f6f4ed;font:17px/1.6 "PingFang SC","Microsoft Yahei",sans-serif}main{max-width:1120px;padding:35px 5%;margin:auto}
+header,footer,.flex{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid #43525e;padding-bottom:15px;color:#8de5ce;font:600 17px Menlo,monospace;letter-spacing:1px}
+header small{color:#bdcada;font-weight:400;letter-spacing:0}h1{font-size:clamp(28px,3.5vw,41px);line-height:1.28;margin:25px 0 8px;letter-spacing:-.02em}p{margin:0;color:#c4d0d9}nav{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 15px}
+button,select{padding:9px 15px;font:inherit;font-size:15px;background:transparent;color:#cbd6e0;border:1px solid #536776;border-radius:5px;cursor:pointer}
+button[aria-pressed=true]{color:#14293a;background:#99ead4;font-weight:bold;border-color:#99ead4}select{margin-left:auto;background:#172a3b}
+section{border:1px solid #435968;border-radius:9px;overflow:hidden;background:#192b3c}
+article{padding:19px 24px}
+article+article{border-top:1px solid #435968}b,code{font:600 16px/1.6 Menlo,monospace}code{display:block;margin-top:6px;color:#ffb6a5;font-size:clamp(14px,1.65vw,19px);overflow-wrap:anywhere}span{color:#acc1d2;font-size:15px}.green,article+article code,a{color:#8de5ce}
+#result{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:18px 0}
+#result div{padding-left:16px;border-left:3px solid #476577}strong{display:block;font-size:23px}
+aside{background:#ffe4d8;color:#542b22;padding:14px 20px;border-radius:6px;font-weight:600}
+aside.ok{background:#c1f0e5;color:#123f35}
+footer{font-size:13px;color:#a7bacb;margin-top:18px}a{text-underline-offset:3px}@media(max-width:660px){main{padding:22px 4%}select{width:100%}
+button{flex:1;padding:8px 4px}
+article{padding:13px}strong{font-size:18px}
+#result div{padding-left:9px}span{font-size:13px}b{font-size:14px}}
+:focus-visible{outline:3px solid #f9c3a9;outline-offset:4px}
+.embed{background:#0e1b25}
+.embed main{padding:0 0 26px;max-width:none}
+.embed header,.embed h1,.embed p,.embed footer{display:none}
+.embed section{background:#142837}
+.embed nav{margin:14px 0 18px}
+#label{font-family:"PingFang SC","Microsoft Yahei",sans-serif}
+code{white-space:pre-wrap}
+@media(max-width:520px){.flex{gap:3px}article{padding:14px}aside{font-size:15px}#result strong{font-size:17px}}
 </style>
+</head>
+<body>
+<script>if(new URLSearchParams(location.search).has('embed')) document.body.className='embed'</script>
 <main><header>KEEPER &nbsp; / &nbsp; K01 <small>LOCAL REVIEW · v0.4.0</small></header>
 <h1>只改了面板，为什么队列和它对不上了？</h1>
 <p>试着切换两种改法。Keeper 从修改前第 5 行的调用，找回了这次没改的队列规则。</p>
-<nav><button>原版本</button><button>改法 A</button><button>改法 B</button><select aria-label="任务条件"><option>无依赖 · 有空位</option><option selected>依赖已完成 · 有空位</option><option>依赖已完成 · 无空位</option><option>同一任务 · 空位恢复</option><option>还有一项依赖没完成</option><option>任务已结束</option></select></nav>
+<nav aria-label="代码版本及任务条件"><button>原版本</button><button>改法 A</button><button>改法 B</button><select aria-label="任务条件"><option>无依赖 · 有空位</option><option selected>依赖已完成 · 有空位</option><option>依赖已完成 · 无空位</option><option>同一任务 · 空位恢复</option><option>还有一项依赖没完成</option><option>任务已结束</option></select></nav>
 <section><article><div class="flex"><b>dashboard.py</b><span id="label"></span></div><code id="logic"></code></article>
 <article><div class="flex"><b>scheduling.py · is_ready()</b><span>未改动 · Keeper 找到的关联定义</span></div><code>return job["state"] == "queued" and set(job["requires"]) &lt;= finished</code></article></section>
-<div id="result" aria-live="polite"></div><aside></aside>
+<div id="result" aria-live="polite"></div><aside role="status"></aside>
 <footer>关联代码来自 Keeper，运行结果来自合成样例。此页回放本地实测数据，不调用模型。<a href="https://github.com/PhunsukhWangdu/keeper">查看 GitHub ↗</a></footer></main>
-<script>const data=[[[true, true, null], [true, true, null], [true, true, null], [true, true, null], [false, false, null], [false, false, null]], [[true, true, null], [true, false, null], [true, false, null], [true, false, null], [false, false, null], [false, false, null]], [[true, true, true], [true, true, true], [true, true, false], [true, true, true], [false, false, false], [false, false, false]]];let v=1;const buttons=[...document.querySelectorAll('button')],select=document.querySelector('select'),note=document.querySelector('aside');
-function show(){let i=select.selectedIndex,[q,d,dispatch]=data[v][i];buttons.forEach((b,j)=>b.setAttribute('aria-pressed',v===j));document.querySelector('#label').textContent=['原版本 · 复用队列规则','改法 A · 删除原调用，自己判断','改法 B · 保留原调用，增加派发判断'][v];
-const line=document.querySelector('#logic');line.textContent=['ready = is_ready(job, finished)','ready = job["state"] == "queued" and not job["requires"]','ready = is_ready(job, finished)    # 派发还要有空位'][v];line.className=v===1?'':'green';
-document.querySelector('#result').innerHTML=['队列','面板','派发决定'].map((x,k)=>'<div><span>'+x+'</span><strong>'+[q?'已就绪':'未就绪',d?'已就绪':'未就绪',dispatch===null?'未提供':dispatch?'派发':'暂不派发'][k]+'</strong></div>').join('');note.className=q===d?'ok':'';note.textContent=q!==d?'结果冲突。“有依赖”被当成了“依赖没完成”。即使依赖已经完成，面板仍说没准备好。':v===1?'这组输入没有暴露问题。切换到“依赖已完成 · 有空位”，再看两个结果。':v===2&&q&&!dispatch?'两边都已就绪。没有空位只影响派发，切到“空位恢复”看变化。':v===2?'两边一致。改法 B 保留了队列的判断，只有就绪且有空位时才派发。':'两边一致。原版本直接询问队列，不负责判断是否派发。'}
-buttons.forEach((b,j)=>b.onclick=()=>{v=j;show()});select.onchange=show;show();</script></html>
+<script>const data=[[[true, true, null], [true, true, null], [true, true, null], [true, true, null], [false, false, null], [false, false, null]], [[true, true, null], [true, false, null], [true, false, null], [true, false, null], [false, false, null], [false, false, null]], [[true, true, true], [true, true, true], [true, true, false], [true, true, true], [false, false, false], [false, false, false]]];
+let v=1;
+const buttons=[...document.querySelectorAll('button')],select=document.querySelector('select'),note=document.querySelector('aside');
+function show(){let i=select.selectedIndex,[q,d,dispatch]=data[v][i];
+buttons.forEach((b,j)=>b.setAttribute('aria-pressed',v===j));
+document.querySelector('#label').textContent=['原版本 · 复用队列规则','改法 A · 删除原调用，自己判断','改法 B · 保留原调用，增加派发判断'][v];
+const line=document.querySelector('#logic');
+line.textContent=['ready = is_ready(job, finished)','ready = job["state"] == "queued" and not job["requires"]','ready = is_ready(job, finished)\nreturn ready, ready and slots > 0'][v];
+line.className=v===1?'':'green';
+document.querySelector('#result').innerHTML=['队列','面板','派发决定'].map((x,k)=>'<div><span>'+x+'</span><strong>'+[q?'已就绪':'未就绪',d?'已就绪':'未就绪',dispatch===null?'未提供':dispatch?'派发':'暂不派发'][k]+'</strong></div>').join('');
+note.className=q===d?'ok':'';
+note.textContent=q!==d?'结果冲突。“有依赖”被当成了“依赖没完成”。即使依赖已经完成，面板仍说没准备好。':v===1?'这组输入没有暴露问题。切换到“依赖已完成 · 有空位”，再看两个结果。':v===2&&q&&!dispatch?'两边都已就绪。没有空位只影响派发，切到“空位恢复”看变化。':v===2?'两边一致。改法 B 保留了队列的判断，只有就绪且有空位时才派发。':'两边一致。原版本直接询问队列，不负责判断是否派发。'}
+buttons.forEach((b,j)=>b.onclick=()=>{v=j;show()});
+select.onchange=show;show();
+</script>
+</body>
+</html>
