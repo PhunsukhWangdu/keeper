@@ -162,6 +162,7 @@ test('search covers the entire snapshot regardless of working attributes or subd
   const expected = run(repo, base, head)
   assert.equal(JSON.parse(expected).related[0].excerpt.path, 'units.py')
   assert.equal(run(join(repo, 'front'), base, head), expected)
+  execFileSync('git', ['-C',repo,'config','color.grep','always'])
   write('.gitattributes', 'units.py -diff\n')
   assert.equal(run(repo, base, head), expected)
 })

@@ -51,7 +51,7 @@ export function repository(cwd: string) {
   function search(commit: string, names: string[]) {
     if (!names.length) return []
     // Ignore working-tree diff attributes. read() checks the actual blob for binary data.
-    const matches = git(['grep', '-alzF', '--no-textconv', '--full-name',
+    const matches = git(['grep', '--no-color', '-alzF', '--no-textconv', '--full-name',
       ...names.flatMap(name => ['-e', name]), commit, '--', ':/'], true)
     return matches.split('\0').filter(Boolean).map(value => value.slice(commit.length + 1))
   }

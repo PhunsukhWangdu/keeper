@@ -67,11 +67,16 @@ export function openStore(repo: string) {
 
   db.function('intact', (id, data, digest) => Number(hash(String(id), String(data)) === digest))
   function list() {
-    return db.prepare(`SELECT id, request ->> '$.createdAt' AS createdAt, request ->> '$.mode' AS mode,
-      request ->> '$.evidence.range.after' AS head, CASE WHEN intact(id,request,fingerprint) AND
-        ((result IS NULL AND resultHash IS NULL) OR intact(id,result,resultHash))
-        THEN coalesce(result ->> '$.status','pending') ELSE 'damaged' END AS status
-      FROM runs ORDER BY rowid DESC`).all()
+    return db.prepare('SELECT * FROM runs ORDER BY rowid DESC').all().map(row => {
+      const id = String(row.id)
+      if (hash(id, String(row.request)) !== row.fingerprint ||
+          (row.result === null ? row.resultHash !== null : hash(id, String(row.result)) !== row.resultHash)) {
+        return { id, status: 'damaged' }
+      }
+      const { createdAt, mode, evidence }: Request = JSON.parse(String(row.request))
+      const result = row.result === null ? null : JSON.parse(String(row.result))
+      return { id, createdAt, mode, head: evidence.range.after, status: result?.status ?? 'pending' }
+    })
   }
   return { load, save, finish, add, list, close: () => db.close() }
 }
