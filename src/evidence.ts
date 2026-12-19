@@ -60,8 +60,8 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   }
 
   // A newly edited contract cannot redefine the basis for its own review.
-  const basis = contract && read('before', contract)
-  if (contract && !basis) throw new Error('Contract unavailable in merge base or excluded')
+  const basis = contract !== undefined && read('before', contract)
+  if (contract !== undefined && !basis) throw new Error('Contract unavailable in merge base or excluded')
   const rules = basis ? excerpt(basis, 1, 80) : undefined
   if (rules?.clipped) gaps.add('Contract clipped')
   const seeds = new Map<string, Point>()
@@ -101,11 +101,14 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   if (names.length > 64) gaps.add('Symbol search limited to 64 names')
   const candidates = git.search(range.after, names.slice(0, 64))
     .filter(path => !changed.has(path) && language(path) && !excluded(path))
+  const trace = candidates.map((path, i) => ({ path, state: i < 48 ? 'skipped' : 'hit' }))
   const related = []
   if (candidates.length > 48) gaps.add('Only the first 48 matching source files parsed')
-  for (const path of candidates.slice(0, 48)) {
+  for (const row of trace.slice(0, 48)) {
+    const { path } = row
     const source = read('after', path)
     if (!source) continue
+    row.state = 'read'
     const points = parseSites(source).sort((a, b) => Number(!!a.importOnly) - Number(!!b.importOnly))
     for (const point of points) {
       const opposite = point.role === 'definition' ? 'use' : 'definition'
@@ -116,6 +119,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
         gaps.add(`${path}: match beyond excerpt`)
         continue
       }
+      row.state = related.length < 12 ? 'packet' : 'clipped'
       related.push({ via, match: point, excerpt: snippet })
       break
     }
@@ -123,7 +127,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   if (related.length > 12) gaps.add('Only the first 12 related files shown')
   const evidence = {
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
-    related: related.slice(0, 12), gaps: [...gaps],
+    trace, related: related.slice(0, 12), gaps: [...gaps],
     scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.

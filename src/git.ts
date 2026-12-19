@@ -1,10 +1,11 @@
-import { realpathSync } from 'node:fs'
+import { realpathSync, existsSync, statSync } from 'node:fs'
 import { resolve as absolute } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 type Entry = { mode: string; oid: string }
 
 export function repository(cwd: string) {
+  cwd = realpathSync.native(cwd)
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' }
   // A caller (including a hook) may be running in a different repository.
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
@@ -64,9 +65,14 @@ export function repository(cwd: string) {
   }
 
   function project() {
-    const root = realpathSync(git(['rev-parse', '--show-toplevel']).trimEnd())
-    const common = realpathSync(absolute(cwd, git(['rev-parse', '--git-common-dir']).trimEnd()))
-    return { root, common }
+    const path = (option: string) => realpathSync.native(absolute(cwd, git(['rev-parse', option]).slice(0, -1)))
+    const root = path('--show-toplevel'), common = path('--git-common-dir')
+    const { dev, ino, birthtimeNs } = statSync(common, { bigint: true })
+    const identity = JSON.stringify([common, String(dev), String(ino), String(birthtimeNs)])
+    const roots = git(['worktree', 'list', '--porcelain', '-z']).split('\0')
+      .filter(s => s.startsWith('worktree ')).map(s => s.slice(9)).filter(p => existsSync(p))
+      .map(p => realpathSync.native(p))
+    return { root, common, identity, roots: new Set([root, common, ...roots]) }
   }
 
   return { range, tree, search, read, project }

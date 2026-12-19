@@ -279,7 +279,11 @@ test('a timed out answer preserves evidence and reports an incomplete review', a
   const { request } = prepare(collect(repo, base, head).evidence, 'eval')
   const report = await review(repo, request, async () => { throw new Error('timed out') })
   assert.equal(report.status, 'incomplete')
-  assert.equal(request.evidence.range.after, head)
+  const render = (await import('../dist/report.js')).report
+  const output = JSON.parse(render({request, result:report, feedback:[]}))
+  assert.equal(output.evidence.range.after, head)
+  assert.equal(output.bound, false)
+  assert.equal(output.status, 'incomplete')
   assert.deepEqual(report.errors, ['timed out'])
 })
 
@@ -370,7 +374,86 @@ test('historical answers as simulated inputs: reports agree and feedback cannot 
       assert.deepEqual(JSON.parse(cli(repo, ['report', id]).stdout).findings, result.findings)
     }
     const md = cli(repo, ['report', id, '--format', 'markdown']).stdout
+    if (!i) assert.match(md, /F1 · 风险/)
     for (const text of [id, ...result.limitations, ...result.findings.map(f => f.decision),
       ...result.findings.flatMap(f => f.refs.map(r => r.path + ':' + r.line))]) assert.ok(md.includes(text))
   }
+})
+
+import { renameSync, symlinkSync, readdirSync, statSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+
+test('physical repository owns history across portals and linked worktrees, never after path reuse', t => {
+  const a = project(t), b = project(t)
+  b.write('meter.py', 'n = 1')
+  const base = b.commit()
+  b.write('meter.py', 'n = 2')
+  const head = b.commit()
+  mkdirSync(join(b.repo, 'sub'))
+  const portal = join(a.repo, 'portal')
+  symlinkSync(join(b.repo, 'sub'), portal)
+  const id = requestId(run(portal, base, head, '--format', 'prompt'))
+  assert.equal(cli(a.repo, ['report', id]).status, 1)
+  const linked = join(temp(t), 'checkout ')
+  b.git('worktree', 'add', '-q', '--detach', linked, head)
+  for (const [repo, other] of [[b.repo, linked], [linked, b.repo]]) {
+    assert.equal(cli(repo, ['report', id]).status, 0)
+    const dir = join(other, 'data')
+    const attempt = spawnSync(process.execPath, ['dist/cli.js', 'runs', '--repo', repo],
+      {env: {...process.env, KEEPER_HOME: dir}})
+    assert.equal(attempt.status, 1)
+    assert.ok(!readdirSync(other).includes('data'))
+  }
+  renameSync(b.repo, join(temp(t), 'moved'))
+  mkdirSync(b.repo)
+  b.git('init', '-q', '--template=')
+  assert.deepEqual(JSON.parse(cli(b.repo, ['runs']).stdout), [])
+  assert.equal(cli(b.repo, ['report', id]).status, 1)
+})
+
+test('record corruption cannot redirect a response, reissue a prompt or attach feedback', t => {
+  const { repo, write, commit } = project(t)
+  write('entry.py', 'n = 1')
+  const base = commit()
+  const existing = new Set(readdirSync(home))
+  const issue = () => requestId(run(repo, base, base, '--format', 'prompt'))
+  const a = issue(), b = issue()
+  const file = join(home, readdirSync(home).find(name => !existing.has(name)))
+  assert.equal(statSync(file).mode & 0o077, 0)
+  const db = new DatabaseSync(file)
+  t.after(() => db.close())
+  db.prepare('UPDATE runs SET request=(SELECT request FROM runs WHERE id=?) WHERE id=?').run(b, a)
+  const answer = {requestId:b, findings:[], limitations:[]}
+  assert.equal(cli(repo, ['answer', a], answer).status, 1)
+  assert.equal(cli(repo, ['answer', b], answer).status, 0)
+  db.prepare("UPDATE runs SET request=json_set(request, '$.version','0.0.1') WHERE id=?").run(b)
+  for (const args of [['replay',b],['feedback',b,'missed','--note','x'],['report',b]]) {
+    assert.equal(cli(repo,args).status,1)
+  }
+})
+
+test('retrieval includes hidden matches without enlarging the prompt, duplicate risks have one ID', t => {
+  const { repo, write, commit } = project(t)
+  write('rules', 'Zero is accepted')
+  write('fee.py', 'def accepts(n): return n >= 0')
+  for(let i=10;i<=22;i++) write(i+'.py', 'print(accepts(0))')
+  const base = commit()
+  const quote = 'def accepts(n): return n > 0'
+  write('fee.py', quote)
+  const head = commit()
+  assert.equal(cli(repo,['review','--base',base,'--head',head,'--contract','']).status,1)
+  const prompt = run(repo, base, head, '--format','prompt','--contract','rules')
+  assert.ok(!prompt.includes('22.py'))
+  const id = requestId(prompt)
+  const refs = [{side:'after',path:'fee.py',line:1,quote},{side:'before',path:'rules',line:1,quote:'Zero is accepted'}]
+  const f = {decision:'limit',scenario:'zero',impact:'excluded',refs}
+  const input = {requestId:id,findings:[f,{...f,refs:[...refs].reverse()}, {...f,refs:[{},...refs]}],limitations:[]}
+  const result = JSON.parse(cli(repo, ['answer', id], input).stdout)
+  assert.deepEqual(result.findings.map(f => f.verdict), ['risk'])
+  assert.equal(result.diagnostics[0].refs.length,2)
+  assert.equal(result.cost, null)
+  assert.equal(result.status,'incomplete')
+  const saved = JSON.parse(cli(repo, ['report',id]).stdout)
+  assert.equal(saved.evidence.trace.find(row=>row.path==='22.py').state,'clipped')
+  assert.match(cli(repo,['report',id,'--format','markdown']).stdout,/22\.py/)
 })

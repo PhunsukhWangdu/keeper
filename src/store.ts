@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, openSync, closeSync, constants, fstatSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -7,43 +7,65 @@ import { repository } from './git.js'
 import type { Feedback, Request, Result } from './review.js'
 
 export function openStore(repo: string) {
-  const { root, common } = repository(repo).project()
+  const { roots, identity } = repository(repo).project()
   const home = resolve(process.env.KEEPER_HOME || join(homedir(), '.keeper'))
   let ancestor = home
   while (!existsSync(ancestor)) ancestor = dirname(ancestor)
   const target = resolve(realpathSync(ancestor), relative(ancestor, home))
-  if ([root, common].some(dir => target === dir || target.startsWith(dir + sep))) {
+  if ([...roots].some(dir => target === dir || target.startsWith(dir + sep))) {
     throw new Error('Keep KEEPER_HOME outside the reviewed project')
   }
   mkdirSync(home, { recursive: true, mode: 0o700 })
-  const project = createHash('sha256').update(common).digest('hex')
-  const db = new DatabaseSync(join(home, project + '.sqlite'))
+  const project = createHash('sha256').update(identity).digest('hex')
+  const file = join(home, project + '.sqlite')
+  const fd = openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600)
+  try {
+    const stat = fstatSync(fd)
+    if (stat.nlink !== 1 || !stat.isFile()) throw new Error('Unsafe database path')
+  } finally { closeSync(fd) }
+  const db = new DatabaseSync(file)
   db.exec(`PRAGMA busy_timeout=5000;
-    CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, request TEXT NOT NULL, result TEXT);
-    CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL);`)
+    CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, request TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, resultHash TEXT);
+    CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);`)
+
+  function hash(id: string, data: string) {
+    return createHash('sha256').update(JSON.stringify([project, id, data])).digest('hex')
+  }
 
   function load(id: string) {
-    const row = db.prepare('SELECT request, result FROM runs WHERE id=?').get(id)
+    const row = db.prepare('SELECT * FROM runs WHERE id=?').get(id)
     if (!row) throw new Error('Unknown run for this project')
     const request: Request = JSON.parse(String(row.request))
-    const result: Result | null = row.result ? JSON.parse(String(row.result)) : null
-    const feedback: Feedback[] = db.prepare('SELECT entry FROM feedback WHERE run=? ORDER BY rowid')
-      .all(id).map(r => JSON.parse(String(r.entry)))
+    const result: Result | null = row.result === null ? null : JSON.parse(String(row.result))
+    if (request.id !== id || hash(id, String(row.request)) !== row.fingerprint ||
+        (row.result !== null && (result?.requestId !== id || !result.bound ||
+          hash(id, String(row.result)) !== row.resultHash)) || (row.result === null && row.resultHash !== null)) {
+      throw new Error('Damaged review record')
+    }
+    const feedback: Feedback[] = db.prepare('SELECT entry,fingerprint FROM feedback WHERE run=? ORDER BY rowid')
+      .all(id).map(r => {
+        if (hash(id, String(r.entry)) !== r.fingerprint) throw new Error('Damaged feedback')
+        return JSON.parse(String(r.entry))
+      })
     return { request, result, feedback }
   }
 
   function save(request: Request) {
-    db.prepare('INSERT INTO runs(id,request) VALUES(?,?)').run(request.id, JSON.stringify(request))
+    const data = JSON.stringify(request)
+    db.prepare('INSERT INTO runs(id,request,fingerprint) VALUES(?,?,?)').run(request.id, data, hash(request.id, data))
   }
 
-  function finish(result: Result) {
-    if (!result.bound) throw new Error('Unbound answer')
-    const saved = db.prepare('UPDATE runs SET result=? WHERE id=? AND result IS NULL').run(JSON.stringify(result), result.requestId)
+  function finish(request: Request, result: Result) {
+    if (!result.bound || result.requestId !== request.id) throw new Error('Unbound answer')
+    const data = JSON.stringify(result)
+    const saved = db.prepare('UPDATE runs SET result=?,resultHash=? WHERE id=? AND request=? AND result IS NULL')
+      .run(data, hash(request.id, data), request.id, JSON.stringify(request))
     if (!saved.changes) throw new Error('Already answered. Replay to start a fresh run.')
   }
 
   function add(id: string, entry: Feedback) {
-    db.prepare('INSERT INTO feedback(run,entry) VALUES(?,?)').run(id, JSON.stringify(entry))
+    const data = JSON.stringify(entry)
+    db.prepare('INSERT INTO feedback(run,entry,fingerprint) VALUES(?,?,?)').run(id, data, hash(id, data))
   }
 
   function list() {

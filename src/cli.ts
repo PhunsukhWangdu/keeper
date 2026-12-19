@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { collect } from './evidence.js'
 import { feedback, prepare, replay, review } from './review.js'
@@ -40,7 +41,8 @@ async function main() {
   })
   if (values.help) return console.log(usage)
   const [command, id, kind] = positionals
-  const { repo, base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
+  const { base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
+  const repo = realpathSync.native(values.repo)
   const options = new Map([
     ['review', ['base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
     ['report', ['format']], ['replay', []], ['feedback', ['finding', 'note']], ['runs', []],
@@ -76,7 +78,7 @@ async function main() {
     if (command === 'answer') {
       if (run.result) throw new Error('Already answered. Replay to start a fresh run.')
       const result = await review(repo, run.request, response, model)
-      if (result.bound) store.finish(result)
+      if (result.bound) store.finish(run.request, result)
       if (result.errors.length) process.exitCode = 1
       return console.log(report({ ...run, result }, format))
     }

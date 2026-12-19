@@ -1,11 +1,17 @@
 {
   "name": "keeper-review",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "bin": { "keeper": "dist/cli.js" },
-  "files": ["dist"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "keeper": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --test tests/*.test.mjs",

@@ -7,7 +7,7 @@ type Evidence = Context['evidence']
 export type Mode = 'eval' | 'daily'
 
 function prompt(evidence: Evidence, mode: Mode, id: string) {
-  const { range, ...packet } = evidence
+  const { range, trace, ...packet } = evidence
   const scope = mode === 'eval'
     ? '只看下方材料。禁止调用工具、访问仓库或参考其他对话。只能引用材料中可见的行。'
     : `材料是起点。请自主追查遗漏的入口、调用方、测试和反例，可只读使用 git grep、git show 和 git diff。
@@ -48,7 +48,8 @@ export type Request = ReturnType<typeof prepare>['request']
 function restore(repo: string, request: Request) {
   const { range, contract } = request.evidence
   const context = collect(repo, range.base, range.after, contract?.path)
-  if (digest(context.evidence, request.mode) !== request.digest) {
+  if (request.version !== version || JSON.stringify(manifest(context.evidence)) !== JSON.stringify(request.evidence)
+      || digest(context.evidence, request.mode) !== request.digest) {
     throw new Error('Review version or evidence changed. Start a new review.')
   }
   return context
@@ -97,7 +98,7 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
   }
 
   const errors: string[] = []
-  function items<T>(field: string, parse: (item: unknown) => T): T[] {
+  function items<T>(field: string, parse: (item: unknown, index: number) => T): T[] {
     const entries = answer[field]
     if (!Array.isArray(entries)) {
       errors.push(field + ': expected array')
@@ -106,7 +107,7 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
     const valid: T[] = []
     entries.forEach((item, index) => {
       try {
-        valid.push(parse(item))
+        valid.push(parse(item, index))
       } catch (error) {
         errors.push(`${field}[${index}]: ${error instanceof Error ? error.message : 'invalid item'}`)
       }
@@ -115,9 +116,21 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
   }
 
   const limitations = items('limitations', string)
-  const findings = items('findings', item => {
+  const diagnostics: { index: number; refs: ReturnType<typeof citation>[] }[] = []
+  const seen = new Set<string>()
+  const findings = items('findings', (item, index) => {
     const finding = object(item)
-    const refs = list(finding.refs).map(citation)
+    const refs: ReturnType<typeof citation>[] = []
+    const invalid: string[] = []
+    for (const ref of list(finding.refs)) {
+      try { refs.push(citation(ref)) } catch (error) {
+        invalid.push(error instanceof Error ? error.message : 'invalid citation')
+      }
+    }
+    if (invalid.length) {
+      if (refs.length) diagnostics.push({ index, refs })
+      throw new Error(invalid.join(', '))
+    }
     if (!refs.length) throw new Error('missing citation')
     // A citation is necessary for a risk, but relevance still needs human review.
     const contract = evidence.contract?.path
@@ -125,8 +138,13 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
       && refs.some(ref => ref.path !== contract)
     return { decision: string(finding.decision), scenario: string(finding.scenario),
       impact: string(finding.impact), refs, verdict: supported ? 'risk' : 'question', origin: 'unknown' }
+  }).filter(f => {
+    const key = JSON.stringify([f.decision, f.scenario, f.impact, [...new Set(f.refs.map(r => JSON.stringify(r)))].sort()])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
   })
-  return { findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
+  return { diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
 }
 
 // The host supplies the answer. It owns model choice and access to tools.
@@ -141,14 +159,14 @@ export async function review(repo: string, request: Request, receive: () => Prom
     bound = true
     result = check(context, request.mode, answer)
   } catch (error) {
-    result = { findings: [], limitations: [], errors: [error instanceof SyntaxError ? 'invalid JSON' :
+    result = { diagnostics: [], findings: [], limitations: [], errors: [error instanceof SyntaxError ? 'invalid JSON' :
       error instanceof Error ? error.message : 'response failed'] }
   }
   const { evidence } = request
   const incomplete = result.errors.length || result.limitations.length || evidence.gaps.length ||
     evidence.related.some(r => r.excerpt.clipped)
   return {
-    requestId: request.id, bound, status: incomplete ? 'incomplete' : 'reviewed', model: model ?? null,
+    requestId: request.id, bound, cost: null, status: incomplete ? 'incomplete' : 'reviewed', model: model ?? null,
     finishedAt: new Date().toISOString(), responseWaitAndCheckMs: Date.now() - start, ...result,
   }
 }

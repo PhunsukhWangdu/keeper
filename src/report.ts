@@ -16,17 +16,20 @@ export function report({ request, result, feedback }: Run, format = 'json') {
     if (!result.bound) lines.push('', '本次回答未能绑定，原请求仍等待有效回答。')
     if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
     for (const f of result.findings) {
-      lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · 是否新增未知`)
+      lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
       literal([f.decision, '触发条件　' + f.scenario, '影响　' + f.impact,
         ...f.refs.map(r => `${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))
     }
-    literal(`模型（宿主声明） ${result.model ?? '未知'} · 回传处理 ${result.responseWaitAndCheckMs} ms · ${result.finishedAt}`)
+    for (const d of result.diagnostics) literal('未采纳发现中的有效引用 ' + d.refs.map(r => r.path + ':' + r.line).join(', '))
+    lines.push('已核对引用原文，业务关联仍需复核。')
+    literal(`模型（宿主声明） ${result.model ?? '未知'} · 费用未知 · 回传处理 ${result.responseWaitAndCheckMs} ms · ${result.finishedAt}`)
   }
   lines.push('## 范围与缺口')
   literal([`请求基线 ${range.base}`, `before ${range.before}`, `after  ${range.after}`, `摘要 ${digest}`,
     `变更文件 ${changes.length}/${evidence.changedCount}`, `契约 ${contract?.path ?? '未提供'}`,
     ...changes.flatMap(c => c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)),
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
+    ...evidence.trace.map(r => '检索 ' + r.path + ' ' + r.state),
     ...gaps.map(g => '取证缺口　' + g), ...(result?.limitations ?? []).map(s => '未验证　' + s),
     ...(result?.errors ?? []).map(s => '错误　' + s)].join('\n'))
   if (feedback.length) {
