@@ -87,7 +87,10 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
       }
     }
     const kind = !trees.before.has(path) ? 'added' : !trees.after.has(path) ? 'deleted' : 'modified'
-    changes.push({ path, kind, versions })
+    const from = trees.before.get(path)?.mode ?? null
+    const to = trees.after.get(path)?.mode ?? null
+    const modes = from===to ? undefined : {before:from,after:to}
+    changes.push({path,kind,versions,modes})
   }
 
   const names = [...new Set([...seeds.values()].map(p => p.name))]

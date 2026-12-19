@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto'
 import type { openStore } from './store.js'
-import { restore, version } from './review.js'
+import { restore, supportedVersion, version } from './review.js'
 import { checks, signals, type Change } from './checks.js'
 import { score } from './scoring.js'
 import { ledger, type Event, type Label, type Split } from './ledger.js'
@@ -32,7 +32,7 @@ export function selected(store:Store) {
   if (!id) return []
   const frozen = events.find(e=>e.kind==='freeze' && e.id===id)
   const trial = events.find(e=>e.kind==='trial' && e.id===id)
-  if (frozen?.kind !== 'freeze' || trial?.kind !== 'trial' || frozen.round.version !== version)
+  if (frozen?.kind !== 'freeze' || trial?.kind !== 'trial' || !supportedVersion(frozen.round.version))
     throw new Error('Selected strategy unavailable on this version')
   return [...frozen.round.baseline,trial.change]
 }
@@ -140,7 +140,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     })
     return {rows,metrics:score(rows)}
   }
-  if (parent !== round.parent || round.version !== version || history.some(e=>e.kind==='select'))
+  if (parent !== round.parent || !supportedVersion(round.version) || history.some(e=>e.kind==='select'))
     throw new Error('Inactive round or baseline changed')
   materials.assertIndependent(id)
   const trial = history.find(e=>e.kind==='trial')

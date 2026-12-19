@@ -800,3 +800,46 @@ test('a single path lookup respects the frozen side, local deletions and literal
   assert.equal(show(staged,'deleted.py').status,1)
   assert.equal(show(staged,'deleted.py','before').stdout,'original')
 })
+
+test('the frozen index and commit review retain executable changes with identical text', t => {
+  const {repo,write,git}=project(t)
+  write('start.py','#!/usr/bin/env python3\nprint(42)\n')
+  git('add','start.py')
+  git('update-index','--chmod=+x','start.py')
+  git('commit','-qm','executable')
+  git('add','--chmod=-x','start.py')
+  const issue=(...args)=>cli(repo,['review','--format','prompt',...args]).stdout
+  const staged=issue('--staged','--mode','daily')
+  git('commit','-qm','mode only')
+  const committed=issue('--base','HEAD^','--head','HEAD','--mode','eval')
+  for(const prompt of [staged,committed]) {
+    const check=text=>{
+      const change=JSON.parse(text.trim().split('\n').at(-1)).changes[0]
+      assert.equal(change.path,'start.py')
+      assert.deepEqual(change.modes,{before:'100755',after:'100644'})
+    }
+    check(prompt)
+    const id=requestId(prompt)
+    check(cli(repo,['replay',id]).stdout)
+    const md=cli(repo,['report',id,'--format','markdown']).stdout
+    assert.match(md,/start\.py.*100755.*100644/)
+  }
+})
+
+test('daily conveys the frozen omission count without sharing unapproved names with a reviewer',t=>{
+  const {repo,write,commit}=project(t)
+  write('old.py','x=1')
+  commit()
+  write('private-name.py','private_value=2')
+  write('allowed.py','y=3')
+  const issue=mode=>cli(repo,['review','--worktree','--include','allowed.py','--mode',mode,'--format','prompt']).stdout
+  const daily=issue('daily'), fixed=issue('eval')
+  write('later.py','z=4')
+  for(const prompt of [daily,cli(repo,['replay',requestId(daily)]).stdout]) {
+    assert.match(prompt,/未纳入的新文件 1 个/)
+    assert.doesNotMatch(prompt,/private-name|private_value|later\.py/)
+  }
+  assert.doesNotMatch(fixed,/未纳入的新文件|private-name|private_value|later\.py/)
+  const stored=JSON.parse(cli(repo,['report',requestId(daily)]).stdout)
+  assert.deepEqual(stored.evidence.local.omitted,['private-name.py'])
+})

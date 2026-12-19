@@ -9,13 +9,24 @@ type Context = ReturnType<typeof collect>
 type Evidence = Context['evidence']
 export type Mode = 'eval' | 'daily'
 
-function prompt(evidence: Evidence, mode: Mode, id: string) {
+export const version: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+
+// A replay retains the original wire format and digest. The strategy and
+// scoring semantics of 0.4.0 are unchanged by the new evidence fields.
+const priorFormat = '0.4.0'
+export function supportedVersion(value:string) {
+  return value===version || value===priorFormat
+}
+
+function prompt(evidence: Evidence, mode: Mode, id: string, format:string) {
   const { range, trace, local, ...packet } = evidence
   const { strategy, task, history, ...fixed } = packet.scopeInput
   packet.scopeInput = mode === 'eval' ? fixed : { ...fixed, task, history }
+  const omitted = local?.kind==='worktree' && format!==priorFormat
+    ? `未纳入的新文件 ${local.omitted.length} 个。` : ''
   const scope = mode === 'eval'
     ? '只看下方材料。禁止调用工具、访问仓库或参考其他对话。只能引用材料中可见的行。'
-    : local ? `目标是已固定的 ${local.kind}。用 keeper show ${id} --path 路径 查目标，用 --side before 查基线。不得用当前文件代替。可从基线目录和改动继续查找。已纳入的新文件 ${JSON.stringify(local.included)}。`
+    : local ? `目标是已固定的 ${local.kind}。用 keeper show ${id} --path 路径 查目标，用 --side before 查基线。不得用当前文件代替。可从基线目录和改动继续查找。已纳入的新文件 ${JSON.stringify(local.included)}。${omitted}`
     : `材料是起点。请自主追查遗漏的入口、调用方、测试和反例，可只读使用 git grep、git show 和 git diff。
 before=${range.before}，after=${range.after}。按这两个快照取证，不用工作区替代。可引用材料之外的快照代码。`
   return `独立审查 before 到 after 引入的问题。\n${scope}
@@ -27,8 +38,6 @@ before=${range.before}，after=${range.after}。按这两个快照取证，不�
 limitations 是字符串数组。\n\n${JSON.stringify(packet)}`
 }
 
-export const version: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
-
 // Retain where the model could look, without storing the complete prompt or file contents.
 function manifest(evidence: Evidence) {
   function location({ text, ...rest }: NonNullable<Evidence['contract']>) { return rest }
@@ -37,16 +46,16 @@ function manifest(evidence: Evidence) {
     related: evidence.related.map(r => ({ ...r, excerpt: location(r.excerpt) })) }
 }
 
-function digest(evidence: Evidence, mode: Mode) {
+function digest(evidence: Evidence, mode: Mode, format:string) {
   // Ignore the per-attempt nonce so a replay can prove its input is identical.
-  return createHash('sha256').update(JSON.stringify([version, mode, evidence.range, prompt(evidence, mode, '')])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([format, mode, evidence.range, prompt(evidence, mode, '', format)])).digest('hex')
 }
 
-export function prepare(evidence: Evidence, mode: Mode, replayOf?: string) {
+export function prepare(evidence: Evidence, mode: Mode, replayOf?: string, format=version) {
   const id = randomUUID()
-  const request = { id, mode, version, createdAt: new Date().toISOString(), replayOf,
-    digest: digest(evidence, mode), evidence: manifest(evidence) }
-  return { request, text: prompt(evidence, mode, id) }
+  const request = { id, mode, version:format, createdAt: new Date().toISOString(), replayOf,
+    digest: digest(evidence, mode, format), evidence: manifest(evidence) }
+  return { request, text: prompt(evidence, mode, id, format) }
 }
 
 export type Request = ReturnType<typeof prepare>['request']
@@ -54,7 +63,7 @@ export type Request = ReturnType<typeof prepare>['request']
 // The store has already authenticated the project record and the local
 // snapshot address. Reading a file does not make a new review packet.
 export function show(repo:string, request:Request, local:Local|undefined, side:Side, path:string) {
-  if (request.version!==version) throw new Error('Unsupported review version')
+  if (!supportedVersion(request.version)) throw new Error('Unsupported review version')
   if (request.mode!=='daily' || !!local!==!!request.evidence.local) throw new Error('Unavailable snapshot')
   const file = snapshots(repository(repo),request.evidence.range,local).read(side,path)
   if (!file) throw new Error('Unavailable or excluded')
@@ -64,15 +73,18 @@ export function show(repo:string, request:Request, local:Local|undefined, side:S
 export function restore(repo: string, request: Request, local?: Local) {
   const { range, contract } = request.evidence
   const context = collect(repo, range.base, range.after, contract?.path, request.evidence.scopeInput, local)
-  if (request.version !== version || JSON.stringify(manifest(context.evidence)) !== JSON.stringify(request.evidence)
-      || digest(context.evidence, request.mode) !== request.digest) {
+  if (request.version===priorFormat) {
+    for (const change of context.evidence.changes) change.modes=undefined
+  }
+  if (!supportedVersion(request.version) || JSON.stringify(manifest(context.evidence)) !== JSON.stringify(request.evidence)
+      || digest(context.evidence, request.mode, request.version) !== request.digest) {
     throw new Error('Review version or evidence changed. Start a new review.')
   }
   return context
 }
 
 export function replay(repo: string, request: Request, local?: Local) {
-  return prepare(restore(repo, request, local).evidence, request.mode, request.id)
+  return prepare(restore(repo, request, local).evidence, request.mode, request.id, request.version)
 }
 
 function string(value: unknown) {

@@ -27,7 +27,9 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
   lines.push('## 范围与缺口')
   literal([`请求基线 ${range.base}`, `before ${range.before}`, `after  ${range.after}`, `摘要 ${digest}`,
     `变更文件 ${changes.length}/${evidence.changedCount}`, `契约 ${contract?.path ?? '未提供'}`,
-    ...changes.flatMap(c => c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)),
+    ...changes.flatMap(c => [
+      ...(c.modes ? [`文件模式 ${c.path} ${c.modes.before ?? '–'} → ${c.modes.after ?? '–'}`] : []),
+      ...c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)]),
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
     ...(evidence.scopeInput?.task ? ['任务编号 ' + evidence.scopeInput.task] : []),
     ...(evidence.scopeInput?.history?.commits ?? []).map(c => c.id + ' ' + c.paths.join(', ')),
