@@ -13,8 +13,8 @@ function git(...args) {
   return execFileSync('git',['-c','user.name=Fixture','-c','user.email=test@example.invalid',...args],
     {cwd:repo,env:{PATH:process.env.PATH,HOME:root,GIT_CONFIG_NOSYSTEM:'1'},encoding:'utf8'}).trim()
 }
-function run(args,input,fail=false) {
-  const r=spawnSync(process.execPath,['dist/cli.js','--repo',repo,...args],{input:JSON.stringify(input),
+function run(args,input,fail=false,cli='dist/cli.js') {
+  const r=spawnSync(process.execPath,[cli,'--repo',repo,...args],{input:JSON.stringify(input),
     encoding:'utf8',env:{...process.env,KEEPER_HOME:join(root,'store')}})
   assert.equal(r.status,fail?1:0,JSON.stringify({args,output:r.stdout,error:r.stderr}))
   return r.stdout
@@ -157,5 +157,51 @@ try {
   for(const kind of ['trial','shadow','judge']) assert.equal(log.events.filter(e=>e.kind===kind).length,3)
   assert.equal(log.events.filter(e=>e.kind==='rollback').length,1)
   assert.equal(cmd(['report',source]).feedback.length,1)
+
+
+  // A model comparison fixes both the input and the chosen subset of checks.
+  const limited = create([...review(other),'--disable','coupling','--format','prompt'])
+  const same = create(['replay',limited])
+  submit(limited,'adapter A',[])
+  submit(same,'adapter B',[])
+  cmd(rsi('models'),{baseline:limited,candidate:same,required:[],serious:[],before:{},after:{}})
+
+  // One interrupted trial, one earlier approval pending, one later judgment.
+  const cost = (name,split) => ({run:packet(commit('def '+name+'(items): return list(items)')),
+    split,group:name,want:true,serious:true,basis:'Copies all input items.'})
+  const change={action:'replace',term:'walk',hypothesis:'Find traversal by name.'}
+  const start=(validation,sealed)=>cmd(rsi('freeze'),{source,check:'cost',diagnosis:'Traversal',
+    cases:[labels[1],validation,sealed]}).id
+  const decide=id=>{
+    cmd(rsi('trial',id),change)
+    cmd(rsi('shadow',id),{run:daily})
+    return cmd(rsi('judge',id),{preference:'candidate',note:'Synthetic comparison'})
+  }
+  const gain=cost('walk_pages','validation')
+  const pending=start(gain,cost('walk_read','sealed'))
+  assert.equal(decide(pending).eligible,true)
+  const loss=cost('read_all','validation')
+  const unopened=cost('scan_all','sealed')
+  const stopped=start(loss,unopened)
+  assert.equal(cmd(rsi('trial',stopped),change).validation.metrics.severe.length,1)
+  run(rsi('select',pending,'--approve'),{note:'Stale approval'},true)
+  const next=decide(start(gain,cost('walk_scan','sealed')))
+  assert.equal(next.eligible,false)
+  assert.deepEqual(next.regressions.metrics.severe,[loss.run+'/cost'])
+  assert.ok(!JSON.stringify(cmd(rsi('log'))).includes(unopened.run))
+  // Optional real upgrade from the pre-fingerprint CLI, in the same project.
+  const previous=process.argv[2]
+  if (previous) {
+    const old=(args,input)=>run(args,input,false,previous)
+    const head=commit('def archive_key(order): return order.ref')
+    const first=old([...review(head),'--format','prompt']).match(/"requestId":"([^"]+)"/)[1]
+    const second=old(['replay',first]).match(/"requestId":"([^"]+)"/)[1]
+    for (const id of [first,second]) old(['answer',id,'--model',id],{requestId:id,findings:[],limitations:[]})
+    old(rsi('models'),{baseline:first,candidate:second,required:[],serious:[],before:{},after:{}})
+    const reserve=runId=>({source,check:'identity',diagnosis:'Independent holdout',
+      cases:[...labels,{...cleanSeal,group:'archive',run:runId}]})
+    run(rsi('freeze'),reserve(packet(head)),true)
+    cmd(rsi('freeze'),reserve(packet(commit('def stamp_key(order): return order.stamp'))))
+  }
   console.log(JSON.stringify({rounds,modelAdapterSimulation:metrics,events:log.events.map(e=>e.kind)},null,2))
 } finally { rmSync(root,{recursive:true,force:true}) }

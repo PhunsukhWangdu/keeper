@@ -2,25 +2,11 @@ import { randomUUID, createHash } from 'node:crypto'
 import type { openStore } from './store.js'
 import { restore, version } from './review.js'
 import { checks, signals, type Change } from './checks.js'
-import { score, type Comparison } from './scoring.js'
+import { score } from './scoring.js'
+import { ledger, type Event, type Label, type Split } from './ledger.js'
 import { compareModels } from './models.js'
 
 type Store = ReturnType<typeof openStore>
-type Split = 'dev'|'validation'|'sealed'
-type Label = {run:string; group:string; split:Split; want:boolean; serious:boolean; basis:string}
-type Round = {
-  id:string; version:string; source:string; sourceKey:string; check:string; diagnosis:string; cases:Label[]
-  inputs:string[]; parent:string|null; baseline:Change[]
-}
-type Evaluation = { rows:Comparison[]; metrics:ReturnType<typeof score> }
-type Event = { id:string; time:string } & (
-  {kind:'freeze'; round:Round} |
-  {kind:'trial'; change:Change; hypothesis:string; dev:Evaluation; validation:Evaluation} |
-  {kind:'shadow'; run:string; key:string; before:boolean; after:boolean; elapsedMs:number} |
-  {kind:'judge'; sealed:Evaluation; regressions:Evaluation; note:string; preference:string; eligible:boolean} |
-  {kind:'select'|'rollback'; note:string} |
-  {kind:'models'; key:string; result:ReturnType<typeof compareModels>}
-)
 
 function requireText(value:unknown) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('Expected nonempty text')
@@ -29,30 +15,6 @@ function requireText(value:unknown) {
 
 function fingerprint(text:string) {
   return createHash('sha256').update(text).digest('hex')
-}
-
-// Every exposure goes through the same project ledger. A daily probe counts even if it made no report.
-function partitions(events:Event[]) {
-  const used:Record<Split,Set<string>> = {dev:new Set(),validation:new Set(),sealed:new Set()}
-  const opened = new Set(events.filter(e=>e.kind==='judge').map(e=>e.id))
-  for (const event of events) {
-    if (event.kind==='shadow' || event.kind==='models') used.dev.add(event.key)
-    if (event.kind!=='freeze') continue
-    const {sourceKey,inputs,cases:labels} = event.round
-    used.dev.add(sourceKey)
-    labels.forEach((label,i)=>{
-      const split = label.split==='sealed' && opened.has(event.id) ? 'dev' : label.split
-      used[split].add(inputs[i])
-      used[split].add('group:'+label.group)
-    })
-  }
-  return function checkPartition(split:Split,key:string,group?:string) {
-    const matches = (prior:Split)=>used[prior].has(key) || (group && used[prior].has('group:'+group))
-    if (matches('sealed')) throw new Error('Reserved for independent evaluation')
-    if (split!=='validation' && matches('validation')) throw new Error('Reserved for validation')
-    if (split!=='dev' && matches('dev')) throw new Error('Previously exposed development input or group')
-    return key
-  }
 }
 
 function active(events:Event[]) {
@@ -92,26 +54,42 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   const time = new Date().toISOString()
   const id = handle ?? randomUUID()
   const parent = active(events)
-  function record(event:Event) {
-    log.append(event)
-    if (event.kind === 'freeze') return {id,check:event.round.check,version,parent}
-    return event
-  }
-  function input(run:string, mode:'daily'|'eval') {
+  function evidenceFor(run:string, mode?:'daily'|'eval') {
     const {request} = store.load(run)
-    if (request.mode !== mode) throw new Error('Expected '+mode+' input')
-    const {evidence} = restore(repo,request,store.snapshot(request))
+    if (mode && request.mode !== mode) throw new Error('Expected '+mode+' input')
+    return restore(repo,request,store.snapshot(request)).evidence
+  }
+  function triggerInput(run:string, mode:'daily'|'eval') {
+    const evidence = evidenceFor(run,mode)
     if (evidence.scopeInput.disabled?.length) throw new Error('Use an input without disabled checks')
     if (!evidence.changes.some(c=>c.versions.length)) throw new Error('No source changes available')
     return signals(evidence.changes)
   }
-  if (action === 'log') return {active:parent,events:events.map(e=>e.kind==='freeze'
-    ? {...e,round:{...e.round,cases:e.round.cases.filter(c=>c.split!=='sealed' ||
-      events.some(s=>s.id===e.id && s.kind==='judge'))}} : e)}
-  const partition = partitions(events)
+  if (action === 'log') {
+    const opened = new Set(events.filter(e=>e.kind==='judge').map(e=>e.id))
+    return {active:parent,events:events.map(e=>{
+      if (e.kind!=='freeze' || opened.has(e.id)) return e
+      const {cases,inputs} = e.round
+      return {...e,round:{...e.round,cases:cases.filter(c=>c.split!=='sealed'),
+        inputs:inputs.filter((_,i)=>cases[i].split!=='sealed')}}
+    })}
+  }
+  if (action === 'rollback') {
+    if (parent !== id) throw new Error('Only the active method can be rolled back')
+    const event:Event = {id,time,kind:'rollback',note:requireText(data.note)}
+    log.append(event)
+    return event
+  }
+  const materials = ledger(events,run=>fingerprint(signals(evidenceFor(run).changes)))
+  function record(event:Event) {
+    materials.accept(event)
+    log.append(event)
+    if (event.kind === 'freeze') return {id,check:event.round.check,version,parent}
+    return event
+  }
   if (action === 'models') {
     const result = compareModels(store,data)
-    const key = partition('dev',fingerprint(input(result.before.id,'eval')))
+    const key = fingerprint(signals(evidenceFor(result.before.id,'eval').changes))
     return record({id,time,kind:'models',key,result})
   }
   if (action === 'freeze') {
@@ -121,9 +99,8 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
       throw new Error('Link adjudicated feedback first')
     if (!checks('',[]).some(c=>c.name===check)) throw new Error('Unknown check')
     if (!Array.isArray(data.cases)) throw new Error('Expected cases')
-    const groups = new Map<string,string>()
     const inputs:string[] = []
-    const sourceKey = partition('dev',fingerprint(input(source,incident.request.mode)))
+    const sourceKey = fingerprint(triggerInput(source,incident.request.mode))
     const cases = data.cases.map((item:Label)=>{
       const {group,split,want,serious,basis} = item
       const run = requireText(item.run)
@@ -131,12 +108,8 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
         throw new Error('Invalid case label')
       if (requireText(group) !== group) throw new Error('Use a normalized group label')
       requireText(basis)
-      const key = fingerprint(input(run,'eval'))
-      if (key === sourceKey && split !== 'dev') throw new Error('Source belongs to development')
-      if (inputs.includes(key) || (groups.has(group) && groups.get(group)!==split))
-        throw new Error('Duplicate input or incident split across partitions')
-      partition(split,key,group)
-      groups.set(group,split)
+      const key = fingerprint(triggerInput(run,'eval'))
+      if (inputs.includes(key)) throw new Error('Duplicate input')
       inputs.push(key)
       return {run,group,split,want,serious,basis}
     })
@@ -157,9 +130,9 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     return method.state === 'requested'
   }
   function evaluate(split:Split|'regression', change:Change) {
-    const cases = split==='regression' ? regressions() : round.cases.filter(c=>c.split===split)
+    const cases = split==='regression' ? materials.regressions(round) : round.cases.filter(c=>c.split===split)
     const rows = cases.map(c=>{
-      const text = input(c.run,'eval')
+      const text = triggerInput(c.run,'eval')
       const measure = (hit:boolean)=>({hit:hit && c.want ? [check] : [],
         falsePositives:hit && !c.want ? [check] : [],exceptions:[],pending:0,failed:false})
       return {run:c.run, required:c.want ? [check] : [], serious:c.serious && c.want ? [check] : [],
@@ -167,28 +140,9 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     })
     return {rows,metrics:score(rows)}
   }
-  // A new suite cannot retire a serious incident exposed in an earlier independent judgment.
-  function regressions() {
-    const judged = new Set(events.filter(e=>e.kind==='judge' && e.id!==id).map(e=>e.id))
-    const known = new Map<string,Label>()
-    for (const event of events) {
-      if (event.kind!=='freeze' || !judged.has(event.id) || event.round.check!==check) continue
-      event.round.cases.forEach((label,i)=>{
-        if (label.want && label.serious) known.set(event.round.inputs[i],label)
-      })
-    }
-    return [...known.values()]
-  }
-  if (action === 'rollback') {
-    if (parent !== id) throw new Error('Only the active method can be rolled back')
-    return record({id,time,kind:'rollback',note:requireText(data.note)})
-  }
   if (parent !== round.parent || round.version !== version || history.some(e=>e.kind==='select'))
     throw new Error('Inactive round or baseline changed')
-  // Older ledgers may have exposed validation data after a round was frozen.
-  round.cases.forEach((label,i)=>{
-    if (label.split==='validation') partition('validation',round.inputs[i],label.group)
-  })
+  materials.assertIndependent(id)
   const trial = history.find(e=>e.kind==='trial')
   if (action === 'trial' && !trial) {
     const action = data.action
@@ -202,8 +156,8 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   if (action === 'shadow' && !judged) {
     const run = requireText(data.run)
     const begin = performance.now()
-    const text = input(run,'daily')
-    const key = partition('dev',fingerprint(text))
+    const text = triggerInput(run,'daily')
+    const key = fingerprint(text)
     const before = requested(text,round.baseline), after = requested(text,[...round.baseline,trial.change])
     return record({id,time,kind:'shadow',run,key,before,after,elapsedMs:performance.now()-begin})
   }

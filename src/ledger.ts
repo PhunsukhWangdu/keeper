@@ -1,0 +1,117 @@
+import type { Change } from './checks.js'
+import type { score, Comparison } from './scoring.js'
+import type { compareModels } from './models.js'
+
+export type Split = 'dev'|'validation'|'sealed'
+export type Label = {run:string; group:string; split:Split; want:boolean; serious:boolean; basis:string}
+type Round = {
+  id:string; version:string; source:string; sourceKey?:string; check:string; diagnosis:string; cases:Label[]
+  inputs:string[]; parent:string|null; baseline:Change[]
+}
+type Evaluation = { rows:Comparison[]; metrics:ReturnType<typeof score> }
+export type Event = { id:string; time:string } & (
+  {kind:'freeze'; round:Round} |
+  {kind:'trial'; change:Change; hypothesis:string; dev:Evaluation; validation:Evaluation} |
+  {kind:'shadow'; run:string; key?:string; before:boolean; after:boolean; elapsedMs:number} |
+  {kind:'judge'; sealed:Evaluation; regressions:Evaluation; note:string; preference:string; eligible:boolean} |
+  {kind:'select'|'rollback'; note:string} |
+  {kind:'models'; key?:string; result:ReturnType<typeof compareModels>}
+)
+
+// Replay reservations and actual use in order. Holding a question for evaluation
+// protects it immediately, but cannot turn it into a measured regression.
+type Use = { dev:boolean; validation:Set<string>; sealed?:string }
+
+export function ledger(events:Event[], recover:(run:string)=>string) {
+  const uses = new Map<string,Use>()
+  const rounds = new Map<string,Round>()
+  const conflicts = new Set<string>()
+  const measured = new Set<string>(), opened = new Set<string>()
+  const recovered = new Map<string,string>()
+
+  function historicalKey(run:string) {
+    try {
+      if (!recovered.has(run)) recovered.set(run,recover(run))
+      return recovered.get(run)!
+    } catch (error) {
+      throw new Error('Cannot verify historical material for '+run+': '+String(error))
+    }
+  }
+
+  function claim(key:string, split:Split, id:string) {
+    const use:Use = uses.get(key) ?? {dev:false,validation:new Set()}
+    uses.set(key,use)
+    if (use.sealed && (split!=='sealed' || use.sealed!==id)) {
+      conflicts.add(use.sealed)
+      conflicts.add(id)
+    }
+    if (split!=='dev' && use.dev) conflicts.add(id)
+    if (split!=='validation' && use.validation.size) {
+      for (const prior of use.validation) conflicts.add(prior)
+      conflicts.add(id)
+    }
+    if (split==='dev') use.dev=true
+    if (split==='validation') use.validation.add(id)
+    if (split==='sealed') use.sealed=id
+  }
+
+  function apply(event:Event) {
+    const {id} = event
+    switch (event.kind) {
+      case 'models':
+        claim(event.key ?? historicalKey(event.result.before.id),'dev',id)
+        break
+      case 'shadow':
+        claim(event.key ?? historicalKey(event.run),'dev',id)
+        break
+      case 'freeze': {
+        const round = event.round
+        rounds.set(id,round)
+        claim(round.sourceKey ?? historicalKey(round.source),'dev',id)
+        round.cases.forEach((label,i)=>{
+          claim(round.inputs[i],label.split,id)
+          claim('group:'+label.group,label.split,id)
+        })
+        break
+      }
+      case 'trial':
+        measured.add(id)
+        break
+      case 'judge': {
+        opened.add(id)
+        const round = rounds.get(id)!
+        round.cases.forEach((label,i)=>{
+          if (label.split!=='sealed') return
+          for (const key of [round.inputs[i],'group:'+label.group]) {
+            const use = uses.get(key)!
+            if (use.sealed===id) delete use.sealed
+            use.dev=true
+          }
+        })
+        break
+      }
+    }
+  }
+
+  function regressions(current:Round) {
+    const known = new Map<string,Label>()
+    for (const round of rounds.values()) {
+      if (round.check!==current.check || round.id===current.id) continue
+      round.cases.forEach((label,i)=>{
+        if (!label.want || !label.serious) return
+        const exposed = label.split==='sealed' ? opened : measured
+        if (exposed.has(round.id)) known.set(round.inputs[i],label)
+      })
+    }
+    return [...known.values()]
+  }
+
+  function assertIndependent(id:string) {
+    if (conflicts.has(id)) throw new Error('Material or incident group conflicts with an independent evaluation')
+  }
+  for (const event of events) apply(event)
+  return {regressions,assertIndependent,accept(event:Event) {
+    apply(event)
+    assertIndependent(event.id)
+  }}
+}
