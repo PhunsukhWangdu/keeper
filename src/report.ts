@@ -1,6 +1,6 @@
-import type { Run } from './store.js'
+import type { Run, FeedbackRow } from './store.js'
 
-export function report({ request, result, feedback }: Run, format = 'json') {
+export function report({ request, result, feedback }: Run & {feedback:FeedbackRow[]}, format = 'json') {
   const data = { ...request, status: 'pending', ...result, feedback }
   if (format === 'json') return JSON.stringify(data, null, 2)
   const { evidence, mode, id, version, digest, createdAt } = request
@@ -40,7 +40,7 @@ export function report({ request, result, feedback }: Run, format = 'json') {
     ...(result?.errors ?? []).map(s => '错误　' + s)].join('\n'))
   if (feedback.length) {
     lines.push('## 反馈')
-    for (const f of feedback) literal(`${f.at} ${f.kind} ${f.finding ?? id} ${f.note}`)
+    for (const f of feedback) literal('state' in f ? '反馈记录损坏，无法核验' : `${f.at} ${f.kind} ${f.finding ?? id} ${f.note}`)
   }
   return lines.join('\n')
 }

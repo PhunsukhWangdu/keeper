@@ -13,6 +13,10 @@ import type { Feedback, Request, Result } from './review.js'
 
 class DamagedRecord extends Error {}
 
+export type Run = { request:Request; result:Result|null }
+type Stored<T> = T | {state:'damaged'}
+export type FeedbackRow = Stored<Feedback>
+
 export function openStore(repo: string) {
   const { containsStorage, identity } = repository(repo).project()
   const home = resolve(process.env.KEEPER_HOME || join(homedir(), '.keeper'))
@@ -33,7 +37,8 @@ export function openStore(repo: string) {
     CREATE TABLE IF NOT EXISTS experiments(seq INTEGER PRIMARY KEY, data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS observations(run TEXT REFERENCES runs(id), data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, data TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);`)
+    CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS feedback_by_run ON feedback(run);`)
 
   function hash(id: string, data: string) {
     return createHash('sha256').update(JSON.stringify([project, id, data])).digest('hex')
@@ -53,13 +58,19 @@ export function openStore(repo: string) {
   function load(id: string) {
     const row = db.prepare('SELECT * FROM runs WHERE id=?').get(id)
     if (!row) throw new Error('Unknown run for this project')
-    const { request, result } = record(id, row)
-    const feedback: Feedback[] = db.prepare('SELECT entry,fingerprint FROM feedback WHERE run=? ORDER BY rowid')
-      .all(id).map(r => {
-        if (hash(id, String(r.entry)) !== r.fingerprint) throw new DamagedRecord('Damaged feedback')
-        return JSON.parse(String(r.entry))
-      })
-    return { request, result, feedback }
+    return record(id, row)
+  }
+
+  function readEntry<T>(id:string, raw:unknown, fingerprint:unknown):Stored<T> {
+    const data = String(raw)
+    if (hash(id,data)!==fingerprint) return {state:'damaged'}
+    return JSON.parse(data) as T
+  }
+
+  // Feedback is append-only evidence, not part of the immutable answer.
+  function feedback(id:string) {
+    return db.prepare('SELECT entry,fingerprint FROM feedback WHERE run=? ORDER BY rowid')
+      .all(id).map(row=>readEntry<Feedback>(id,row.entry,row.fingerprint))
   }
 
   function snapshot(request: Request): Local | undefined {
@@ -109,16 +120,16 @@ export function openStore(repo: string) {
   }
 
   function observations(id:string) {
-    return db.prepare('SELECT * FROM observations WHERE run=? ORDER BY rowid').all(id).map(row=>{
-      if (hash(id,String(row.data)) !== row.fingerprint) return {state:'damaged'}
-      return JSON.parse(String(row.data))
-    })
+    return db.prepare('SELECT data,fingerprint FROM observations WHERE run=? ORDER BY rowid')
+      .all(id).map(row=>readEntry<ReturnType<typeof probe>>(id,row.data,row.fingerprint))
   }
 
-  function available(id: string) {
-    try { return load(id) } catch (error) {
-      if (error instanceof DamagedRecord || error instanceof SyntaxError) return
-      throw error
+  function* answered() {
+    for (const row of db.prepare('SELECT * FROM runs WHERE result IS NOT NULL ORDER BY rowid').iterate()) {
+      try { yield record(String(row.id), row) } catch (error) {
+        if (!(error instanceof DamagedRecord || error instanceof SyntaxError)) throw error
+        yield undefined
+      }
     }
   }
 
@@ -144,7 +155,5 @@ export function openStore(repo: string) {
     }
     return {events,append}
   }
-  return { experiments, observe, observations, tasks: tasks(db, hash), preferences: preferences(db, hash, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { experiments, observe, observations, tasks: tasks(db, hash), feedback, preferences: preferences(db, hash, {load,answered}), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
-
-export type Run = ReturnType<ReturnType<typeof openStore>['load']>

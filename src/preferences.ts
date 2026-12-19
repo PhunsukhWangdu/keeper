@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { findingKey, type Result, type Request } from './review.js'
+import { findingKey, type Result } from './review.js'
+import type { Run } from './store.js'
 
 type Answers = Result['findings']
 function blind(findings: Answers) {
@@ -10,35 +11,32 @@ function signature(findings: Answers) {
   return JSON.stringify(findings.map(findingKey).sort())
 }
 
-export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>string, load: (id:string)=>{request:Request;result:Result|null}|undefined) {
+export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>string,
+    runs:{load(id:string):Run; answered():Iterable<Run|undefined>}) {
   db.exec('CREATE TABLE IF NOT EXISTS comparisons(id TEXT PRIMARY KEY, a TEXT, b TEXT, choice TEXT, note TEXT, UNIQUE(a,b))')
   function binding(a:string,b:string) {
     return hash('comparison',JSON.stringify([a,b]))
   }
   function sample(warn: (text:string)=>void) {
     let damaged = 0
-    const groups = new Map<string, {id:string; answers:Answers}[]>()
-    for (const row of db.prepare('SELECT id FROM runs WHERE result IS NOT NULL ORDER BY rowid').iterate()) {
-      const run = load(String(row.id))
-      if (!run) {
-        damaged++
-        continue
-      }
-      const {request,result} = run
-      if (!result || result.errors.length) continue
-      const group = groups.get(request.digest) ?? []
-      group.push({id:request.id,answers:result.findings})
-      groups.set(request.digest, group)
-    }
-    if (damaged) warn('Skipped damaged review records: ' + damaged)
+    const previous = new Map<string,{id:string; signature:string}>()
     type Item = {left:string;right:string}
     const selected = new Map<boolean, Item>()
     const seen = new Map<boolean, number>()
     const pair = '(a=? AND b=?) OR (a=? AND b=?)'
     const lookup = db.prepare('SELECT * FROM comparisons WHERE ' + pair)
     // Compare consecutive runs, sampling one disagreement and one control without quadratic pairing.
-    for (const group of groups.values()) for (let i=1;i<group.length;i++) {
-      const prev = group[i-1], next = group[i]
+    for (const run of runs.answered()) {
+      if (!run) {
+        damaged++
+        continue
+      }
+      const {request,result} = run
+      if (!result || result.errors.length) continue
+      const prev = previous.get(request.digest)
+      const next = {id:request.id,signature:signature(result.findings)}
+      previous.set(request.digest,next)
+      if (!prev) continue
       const existing = lookup.get(prev.id,next.id,next.id,prev.id)
       if (existing) {
         if (existing.choice !== null) continue
@@ -47,11 +45,12 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
           continue
         }
       }
-      const disagree = signature(prev.answers) !== signature(next.answers)
+      const disagree = prev.signature !== next.signature
       const count = (seen.get(disagree) ?? 0)+1
       seen.set(disagree,count)
       if (!randomInt(count)) selected.set(disagree,{ left:prev.id,right:next.id })
     }
+    if (damaged) warn('Skipped damaged review records: ' + damaged)
     return [true,false].flatMap(key=>{
       const item = selected.get(key)
       if (!item) return []
@@ -67,7 +66,7 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
         warn('Skipped comparison with an invalid binding')
         return []
       }
-      const first = load(String(row.a)), second = load(String(row.b))
+      const first = runs.load(String(row.a)), second = runs.load(String(row.b))
       if (!first?.result || !second?.result) throw new Error('Comparison unavailable')
       const { range, changes, gaps, related, contract } = first.request.evidence
       const scope = {range, changes, gaps, related, contract}

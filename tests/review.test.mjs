@@ -725,3 +725,36 @@ test('preference follows the pair actually displayed and includes limitations', 
   assert.equal(cli(repo,['prefer',pair.id,'A']).status,1)
   assert.equal(JSON.parse(cli(repo,['report',initial.id]).stdout).status,'incomplete')
 })
+
+test('damaged feedback stays visible without hiding frozen evidence or becoming an adjudication', t => {
+  const {repo,write,commit}=project(t)
+  write('source.py','item = 1')
+  commit()
+  write('source.py','item = 2')
+  const existing=new Set(readdirSync(home))
+  const issue=()=>requestId(cli(repo,['review','--worktree','--mode','daily','--format','prompt']).stdout)
+  const a=issue(), b=issue()
+  for (const id of [a,b]) {
+    assert.equal(cli(repo,['answer',id],{requestId:id,findings:[],limitations:[]}).status,0)
+  }
+  const feedback=note=>cli(repo,['feedback',a,'missed','--note',note])
+  assert.equal(feedback('first incident').status,0)
+  const db=new DatabaseSync(join(home,readdirSync(home).find(path=>!existing.has(path))))
+  t.after(()=>db.close())
+  db.prepare("UPDATE feedback SET entry='{}' WHERE run=?").run(a)
+  write('source.py','item = 3')
+  assert.equal(cli(repo,['show',a,'--path','source.py']).stdout,'item = 2')
+  assert.deepEqual(JSON.parse(cli(repo,['observations',a]).stdout),[])
+  assert.equal(JSON.parse(cli(repo,['sample']).stdout).length,1)
+  assert.match(cli(repo,['rsi','freeze'],{source:a,check:'cost',cases:[]}).stderr,/feedback/)
+  assert.equal(feedback('second incident').status,0)
+  for(const args of [['report',a],['rsi','diagnose',a]]) {
+    const response=JSON.parse(cli(repo,args).stdout)
+    assert.equal(response.feedback[0].state,'damaged')
+    assert.equal(response.feedback[1].note,'second incident')
+  }
+  const md=cli(repo,['report',a,'--format','markdown']).stdout
+  assert.match(md,/损坏/)
+  assert.match(md,/second incident/)
+  assert.equal(cli(repo,['replay',a]).status,0)
+})
