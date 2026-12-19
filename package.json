@@ -1,6 +1,6 @@
 {
   "name": "keeper-review",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +17,8 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "fixture:k01": "python3 fixtures/k01.py",
     "fixture:runtime": "node fixtures/runtime.mjs",
-    "fixture:derived": "node fixtures/derived.mjs"
+    "fixture:derived": "node fixtures/derived.mjs",
+    "fixture:rsi": "node fixtures/rsi.mjs"
   },
   "dependencies": {
     "@ast-grep/lang-python": "0.0.7",

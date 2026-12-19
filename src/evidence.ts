@@ -2,7 +2,7 @@ import { excluded, readable } from './content.js'
 import { snapshotId, type Local } from './local.js'
 import type { Index } from './indexing.js'
 import type { audit } from './tasks.js'
-import { checks } from './checks.js'
+import { checks, signals, type Change } from './checks.js'
 import { repository } from './git.js'
 import { language, sites, type Site } from './symbols.js'
 
@@ -20,7 +20,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
@@ -140,9 +140,8 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     }
   }
   if (related.length > 12) gaps.add('Only the first 12 related files shown')
-  const signals = changes.flatMap(c => [c.path, ...c.versions.map(v => v.text)]).join('\n')
   const evidence = {
-    scopeInput: scope, checks: checks(signals, scope.disabled ?? []),
+    scopeInput: scope, checks: checks(signals(changes), scope.disabled ?? [], scope.strategy),
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related: related.slice(0, 12), gaps: [...gaps],

@@ -1,0 +1,36 @@
+import { score, type Observation } from './scoring.js'
+import type { openStore } from './store.js'
+
+function strings(value:unknown) {
+  if (!Array.isArray(value) || value.some(s=>typeof s!=='string' || !s.trim()) || new Set(value).size!==value.length)
+    throw new Error('Expected distinct root labels')
+  return value as string[]
+}
+
+// Independent host mapping: finding ID -> root label, or an explicit disposition.
+export function compareModels(store:ReturnType<typeof openStore>, data:Record<string,unknown>) {
+  const required = strings(data.required), serious = strings(data.serious)
+  if (serious.some(root=>!required.includes(root))) throw new Error('Unknown serious label')
+  function measure(id: unknown, labels:unknown) {
+    if (typeof id !== 'string' || !labels || typeof labels!=='object' || Array.isArray(labels))
+      throw new Error('Expected run and independent judgments')
+    const {request,result} = store.load(id)
+    if (request.mode!=='eval' || !result?.model?.trim()) throw new Error('Need named eval answers')
+    const judgments = labels as Record<string,unknown>
+    const facts:Observation = {hit:[],falsePositives:[],exceptions:[],pending:0,failed:result.status!=='reviewed'}
+    if (Object.keys(judgments).some(key=>!result.findings.some(f=>f.id===key))) throw new Error('Unknown finding')
+    for (const finding of result.findings) {
+      const label = judgments[finding.id]
+      if (typeof label==='string' && required.includes(label)) facts.hit.push(label)
+      else if (typeof label==='string' && /^false:.+/.test(label)) facts.falsePositives.push(label)
+      else if (typeof label==='string' && /^exception:.+/.test(label)) facts.exceptions.push(label)
+      else facts.pending++
+    }
+    return {id,model:result.model,digest:request.digest,waitMs:result.responseWaitAndCheckMs,
+      cost:result.cost, status:result.status, facts, judgments}
+  }
+  const before = measure(data.baseline,data.before), after = measure(data.candidate,data.after)
+  if (before.model===after.model || before.digest!==after.digest) throw new Error('Need different adapters and identical packets')
+  const metrics = score([{run:before.id,required,serious,baseline:before.facts,candidate:after.facts}])
+  return {before,after,required,serious,metrics}
+}

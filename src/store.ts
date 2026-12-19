@@ -30,6 +30,7 @@ export function openStore(repo: string) {
   const db = new DatabaseSync(file)
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, request TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, resultHash TEXT);
+    CREATE TABLE IF NOT EXISTS experiments(seq INTEGER PRIMARY KEY, data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS observations(run TEXT REFERENCES runs(id), data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);`)
@@ -130,7 +131,20 @@ export function openStore(repo: string) {
       } catch { return { id, status: 'damaged' } }
     })
   }
-  return { observe, observations, tasks: tasks(db, hash), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  // An append-only project log. A concurrent decision invalidates the writer's previous view.
+  function experiments() {
+    const events = db.prepare('SELECT * FROM experiments ORDER BY seq').all().map((row,i)=>{
+      if (row.seq !== i+1 || hash('experiment:'+row.seq,String(row.data)) !== row.fingerprint)
+        throw new DamagedRecord('Damaged experiment log')
+      return JSON.parse(String(row.data))
+    })
+    function append(value:unknown) {
+      const data = JSON.stringify(value), seq = events.length+1
+      db.prepare('INSERT INTO experiments VALUES(?,?,?)').run(seq,data,hash('experiment:'+seq,data))
+    }
+    return {events,append}
+  }
+  return { experiments, observe, observations, tasks: tasks(db, hash), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>

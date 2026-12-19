@@ -2,6 +2,7 @@
 import { realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { probe } from './probe.js'
+import { experiment, diagnose, selected } from './experiments.js'
 import { audit } from './tasks.js'
 import { capture } from './local.js'
 import { repository } from './git.js'
@@ -17,6 +18,9 @@ const usage = `keeper <command> [--repo DIR]
   review --task ID [--head REV | --worktree] [--mode daily] [--format prompt]
   probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
   observations RUN
+  rsi diagnose RUN | rsi log
+  rsi freeze|models < judge.json
+  rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after]
@@ -50,6 +54,7 @@ async function main() {
       base: { type: 'string' }, head: { type: 'string' }, contract: { type: 'string' },
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
       'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
+      approve:{type:'boolean'}, selected:{type:'boolean'},
       task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
@@ -61,14 +66,15 @@ async function main() {
   const { base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
   const repo = realpathSync.native(values.repo)
   const options = new Map([
+    ['rsi', id==='select' ? ['approve'] : []],
     ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side']],
-    ['review', ['task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
+    ['review', ['selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
     ['report', ['format']], ['replay', []], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
-  const count = ['feedback','prefer'].includes(command) ? 3 : ['runs', 'review','init','sample','audit','plan'].includes(command) ? 1 : 2
+  const count = command === 'rsi' ? (['freeze','models','log'].includes(id) ? 2 : 3) : ['feedback','prefer'].includes(command) ? 3 : ['runs', 'review','init','sample','audit','plan'].includes(command) ? 1 : 2
   if (!allowed || positionals.length !== count || Object.keys(values).some(k => k !== 'repo' && !allowed.includes(k))) {
     throw new Error(usage)
   }
@@ -81,7 +87,7 @@ async function main() {
     if (Number(!!staged) + Number(!!worktree) + Number(!!target) !== 1 || (target && !base && !task)
         || (staged && base !== undefined) || (include && !worktree) || (intent !== undefined && !intent.trim())
         || !['json', 'prompt'].includes(format) || (mode !== 'eval' && mode !== 'daily')) throw new Error(usage)
-    const store = format === 'prompt' || task ? openStore(repo) : undefined
+    const store = format === 'prompt' || task || values.selected ? openStore(repo) : undefined
     try {
       const git = repository(repo)
       const plan = task ? store!.tasks.get(values.task!) : undefined
@@ -90,7 +96,7 @@ async function main() {
       if (history?.end === 'empty' && !worktree) throw new Error('No target commit. Use --worktree for an initial review.')
       if (history && history.from !== start) throw new Error('Task start is not an ancestor of target')
       const local = staged || worktree ? capture(git, staged ? 'staged' : 'worktree', start, include ?? [], plan?.base === 'empty') : undefined
-      const scope = {intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
+      const scope = {strategy: values.selected ? selected(store!) : undefined, intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
       const { evidence } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, store?.index)
       if (!store || format === 'json') return console.log(JSON.stringify(evidence, null, 2))
       const { request, text } = prepare(evidence, mode)
@@ -102,6 +108,11 @@ async function main() {
   if (!['json', 'markdown'].includes(format)) throw new Error(usage)
   const store = openStore(repo)
   try {
+    if (command === 'rsi') {
+      const data = ['diagnose','log'].includes(id) ? {} : JSON.parse(await response())
+      const output = id === 'diagnose' ? diagnose(store,kind) : experiment(store,repo,id,kind,data,!!values.approve)
+      return console.log(JSON.stringify(output,null,2))
+    }
     if (command === 'plan') return console.log(JSON.stringify(store.tasks.plan(repository(repo),store.index,values.intent)))
     if (command === 'audit') return console.log(JSON.stringify(audit(repository(repo),values.focus ?? 'architecture',base,head),null,2))
     if (command === 'sample') return console.log(JSON.stringify(store.preferences.sample(console.error),null,2))

@@ -27,7 +27,7 @@ before=${range.before}，after=${range.after}。按这两个快照取证，不�
 limitations 是字符串数组。\n\n${JSON.stringify(packet)}`
 }
 
-const version: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+export const version: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 // Retain where the model could look, without storing the complete prompt or file contents.
 function manifest(evidence: Evidence) {

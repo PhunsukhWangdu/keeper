@@ -7,11 +7,20 @@ const methods = {
   cost: ['for|while|select|scan|read|load|map\\(', '检查高频入口是否重复扫描历史。区分审计迁移，固定有效工作量扩大规模。'],
   patches: ['.', '沿历史查多处重复修补，区分旧数据兼容读取与重新产生旧写入。'],
 }
-export function checks(text: string, disabled: string[]) {
+export type Change = { check: string; action:'extend'|'replace'; term: string }
+export function signals(changes: {path:string; versions:{text:string}[]}[]) {
+  return changes.flatMap(c => [c.path, ...c.versions.map(v => v.text)]).join('\n')
+}
+export function checks(text: string, disabled: string[], strategy: Change[] = []) {
   for (const name of disabled) if (!Object.hasOwn(methods, name)) throw new Error('Unknown check: ' + name)
   return Object.entries(methods).map(([name, [pattern, method]]) => {
-    const hit = new RegExp(pattern,'i').exec(text)
+    let hit = new RegExp(pattern,'i').exec(text)?.[0]
+    for (const change of strategy) {
+      if (change.check !== name) continue
+      const match = text.toLowerCase().includes(change.term.toLowerCase()) ? change.term : undefined
+      hit = change.action === 'replace' ? match : hit ?? match
+    }
     if (disabled.includes(name) || !hit) return { name, state:'skipped', reason: disabled.includes(name) ? 'disabled' : 'no signal' }
-    return { name, state:'requested', reason: pattern === '.' ? 'baseline' : hit[0], method }
+    return { name, state:'requested', reason: pattern === '.' ? 'baseline' : hit, method }
   })
 }
