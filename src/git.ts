@@ -1,5 +1,5 @@
-import { realpathSync, existsSync, statSync } from 'node:fs'
-import { resolve as absolute } from 'node:path'
+import { realpathSync, existsSync, statSync, readFileSync } from 'node:fs'
+import { resolve as absolute, dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 type Entry = { mode: string; oid: string }
@@ -72,7 +72,32 @@ export function repository(cwd: string) {
     const roots = git(['worktree', 'list', '--porcelain', '-z']).split('\0')
       .filter(s => s.startsWith('worktree ')).map(s => s.slice(9)).filter(p => existsSync(p))
       .map(p => realpathSync.native(p))
-    return { root, common, identity, roots: new Set([root, common, ...roots]) }
+    function physical(path: string) {
+      const { dev, ino } = statSync(path, { bigint: true })
+      return dev + ':' + ino
+    }
+    // With a separate git dir the main checkout need not appear in worktree list.
+    function containsStorage(home: string) {
+      const protectedDirs = new Set([root, common, ...roots].map(physical))
+      let dir = home
+      while (!existsSync(dir)) dir = dirname(dir)
+      dir = realpathSync.native(dir)
+      for (;;) {
+        if (protectedDirs.has(physical(dir))) return true
+        const marker = join(dir, '.git')
+        const info = statSync(marker, { throwIfNoEntry: false })
+        if (info?.isFile() && info.size <= 1024 * 1024) {
+          const match = /^gitdir: (.+)/.exec(readFileSync(marker, 'utf8'))
+          if (match) {
+            const path = absolute(dir, match[1])
+            if (existsSync(path) && physical(path) === physical(common)) return true
+          }
+        }
+        if (dirname(dir) === dir) return false
+        dir = dirname(dir)
+      }
+    }
+    return { root, common, identity, containsStorage }
   }
 
   return { range, tree, search, read, project }

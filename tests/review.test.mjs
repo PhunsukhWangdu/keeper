@@ -457,3 +457,20 @@ test('retrieval includes hidden matches without enlarging the prompt, duplicate 
   assert.equal(saved.evidence.trace.find(row=>row.path==='22.py').state,'clipped')
   assert.match(cli(repo,['report',id,'--format','markdown']).stdout,/22\.py/)
 })
+
+test('the main checkout stays read-only even when Git lists only its detached metadata', t => {
+  const a = project(t), parent = temp(t)
+  const linked = join(parent,'Linked')
+  a.write('x', 'one')
+  a.commit()
+  a.git('init','-q','--separate-git-dir',join(parent,'metadata'))
+  a.git('worktree','add','-q','--detach',linked,'HEAD')
+  for (const dir of [a.repo, linked, join(parent,'linked')]) {
+    if (!statSync(dir, {throwIfNoEntry:false})) continue
+    const result = spawnSync(process.execPath,['dist/cli.js','runs','--repo',linked],
+      {env:{...process.env,KEEPER_HOME:join(dir,'state')}})
+    assert.equal(result.status,1)
+    assert.ok(!readdirSync(dir).includes('state'))
+  }
+  assert.equal(cli(linked,['runs']).status,0)
+})

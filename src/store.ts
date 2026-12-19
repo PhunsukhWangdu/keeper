@@ -1,18 +1,15 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, realpathSync, openSync, closeSync, constants, fstatSync } from 'node:fs'
+import { mkdirSync, openSync, closeSync, constants, fstatSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { repository } from './git.js'
 import type { Feedback, Request, Result } from './review.js'
 
 export function openStore(repo: string) {
-  const { roots, identity } = repository(repo).project()
+  const { containsStorage, identity } = repository(repo).project()
   const home = resolve(process.env.KEEPER_HOME || join(homedir(), '.keeper'))
-  let ancestor = home
-  while (!existsSync(ancestor)) ancestor = dirname(ancestor)
-  const target = resolve(realpathSync(ancestor), relative(ancestor, home))
-  if ([...roots].some(dir => target === dir || target.startsWith(dir + sep))) {
+  if (containsStorage(home)) {
     throw new Error('Keep KEEPER_HOME outside the reviewed project')
   }
   mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -68,9 +65,12 @@ export function openStore(repo: string) {
     db.prepare('INSERT INTO feedback(run,entry,fingerprint) VALUES(?,?,?)').run(id, data, hash(id, data))
   }
 
+  db.function('intact', (id, data, digest) => Number(hash(String(id), String(data)) === digest))
   function list() {
     return db.prepare(`SELECT id, request ->> '$.createdAt' AS createdAt, request ->> '$.mode' AS mode,
-      request ->> '$.evidence.range.after' AS head, coalesce(result ->> '$.status','pending') AS status
+      request ->> '$.evidence.range.after' AS head, CASE WHEN intact(id,request,fingerprint) AND
+        ((result IS NULL AND resultHash IS NULL) OR intact(id,result,resultHash))
+        THEN coalesce(result ->> '$.status','pending') ELSE 'damaged' END AS status
       FROM runs ORDER BY rowid DESC`).all()
   }
   return { load, save, finish, add, list, close: () => db.close() }
