@@ -447,10 +447,10 @@ test('retrieval includes hidden matches without enlarging the prompt, duplicate 
   const id = requestId(prompt)
   const refs = [{side:'after',path:'fee.py',line:1,quote},{side:'before',path:'rules',line:1,quote:'Zero is accepted'}]
   const f = {decision:'limit',scenario:'zero',impact:'excluded',refs}
-  const input = {requestId:id,findings:[f,{...f,refs:[...refs].reverse()}, {...f,refs:[{},...refs]}],limitations:[]}
+  const input = {requestId:id,findings:[f,{...f,refs:[...refs].reverse()}, {...f,refs:[{},...refs]}, {...f,impact:null}],limitations:[]}
   const result = JSON.parse(cli(repo, ['answer', id], input).stdout)
   assert.deepEqual(result.findings.map(f => f.verdict), ['risk'])
-  assert.equal(result.diagnostics[0].refs.length,2)
+  assert.deepEqual(result.diagnostics.map(d=>d.refs.length),[2,2])
   assert.equal(result.cost, null)
   assert.equal(result.status,'incomplete')
   const saved = JSON.parse(cli(repo, ['report',id]).stdout)
@@ -463,7 +463,7 @@ test('the main checkout stays read-only even when Git lists only its detached me
   const linked = join(parent,'Linked')
   a.write('x', 'one')
   a.commit()
-  a.git('init','-q','--separate-git-dir',join(parent,'metadata'))
+  a.git('init','-q','--separate-git-dir',join(parent,'meta\ndata'))
   a.git('worktree','add','-q','--detach',linked,'HEAD')
   for (const dir of [a.repo, linked, join(parent,'linked')]) {
     if (!statSync(dir, {throwIfNoEntry:false})) continue

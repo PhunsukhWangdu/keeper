@@ -127,17 +127,19 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
         invalid.push(error instanceof Error ? error.message : 'invalid citation')
       }
     }
-    if (invalid.length) {
+    try {
+      if (invalid.length) throw new Error(invalid.join(', '))
+      if (!refs.length) throw new Error('missing citation')
+      // A citation is necessary for a risk, but relevance still needs human review.
+      const contract = evidence.contract?.path
+      const supported = refs.some(ref => ref.side === 'before' && ref.path === contract)
+        && refs.some(ref => ref.path !== contract)
+      return { decision: string(finding.decision), scenario: string(finding.scenario),
+        impact: string(finding.impact), refs, verdict: supported ? 'risk' : 'question', origin: 'unknown' }
+    } catch (error) {
       if (refs.length) diagnostics.push({ index, refs })
-      throw new Error(invalid.join(', '))
+      throw error
     }
-    if (!refs.length) throw new Error('missing citation')
-    // A citation is necessary for a risk, but relevance still needs human review.
-    const contract = evidence.contract?.path
-    const supported = refs.some(ref => ref.side === 'before' && ref.path === contract)
-      && refs.some(ref => ref.path !== contract)
-    return { decision: string(finding.decision), scenario: string(finding.scenario),
-      impact: string(finding.impact), refs, verdict: supported ? 'risk' : 'question', origin: 'unknown' }
   }).filter(f => {
     const key = JSON.stringify([f.decision, f.scenario, f.impact, [...new Set(f.refs.map(r => JSON.stringify(r)))].sort()])
     if (seen.has(key)) return false

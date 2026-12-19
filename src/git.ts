@@ -1,4 +1,4 @@
-import { realpathSync, existsSync, statSync, readFileSync } from 'node:fs'
+import { realpathSync, existsSync, statSync } from 'node:fs'
 import { resolve as absolute, dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
@@ -86,12 +86,9 @@ export function repository(cwd: string) {
         if (protectedDirs.has(physical(dir))) return true
         const marker = join(dir, '.git')
         const info = statSync(marker, { throwIfNoEntry: false })
-        if (info?.isFile() && info.size <= 1024 * 1024) {
-          const match = /^gitdir: (.+)/.exec(readFileSync(marker, 'utf8'))
-          if (match) {
-            const path = absolute(dir, match[1])
-            if (existsSync(path) && physical(path) === physical(common)) return true
-          }
+        if (info?.isFile()) {
+          const path = git(['rev-parse', '--resolve-git-dir', marker]).slice(0, -1)
+          if (physical(path) === physical(common)) return true
         }
         if (dirname(dir) === dir) return false
         dir = dirname(dir)
