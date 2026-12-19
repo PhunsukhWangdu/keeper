@@ -66,9 +66,21 @@ export function openStore(repo: string) {
   }
 
   function save(request: Request, local?: Local) {
-    if (local) db.prepare('INSERT OR IGNORE INTO snapshots VALUES(?,?)').run(snapshotId(local), JSON.stringify(local))
     const data = JSON.stringify(request)
-    db.prepare('INSERT INTO runs(id,request,fingerprint) VALUES(?,?,?)').run(request.id, data, hash(request.id, data))
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (local) {
+        const id = snapshotId(local)
+        if (id !== request.evidence.range.after) throw new Error('Snapshot mismatch')
+        db.prepare(`INSERT INTO snapshots VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data
+          WHERE snapshots.data<>excluded.data`).run(id, JSON.stringify(local))
+      }
+      db.prepare('INSERT INTO runs(id,request,fingerprint) VALUES(?,?,?)').run(request.id, data, hash(request.id, data))
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   function finish(request: Request, result: Result) {

@@ -43,7 +43,7 @@ export function capture(git: Git, kind: Local['kind'], ref: string, include: str
   }
   const omitted = new Set<string>()
   // An intent-to-add entry also has the empty blob ID. Git distinguishes it from a staged empty file.
-  const additions = new Set(git.git(['diff', '--cached', '--name-only', '-z', '--no-renames', '--no-ext-diff',
+  const additions = new Set(git.git(['diff', '--cached', '--no-relative', '--name-only', '-z', '--no-renames', '--no-ext-diff',
     '--ita-invisible-in-index', '--diff-filter=A', '--', ':/']).split('\0'))
   const current = base === 'empty' || ref === 'HEAD' ? before : git.tree(git.baseline('HEAD'))
   for (const path of files.keys()) {
