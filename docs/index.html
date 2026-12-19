@@ -1,161 +1,111 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Keeper · 让 AI 审查改动之外的代码</title>
-<meta name="description" content="从被删掉的一次调用，找回没改动的业务规则。试试 6 种输入在 3 个版本的运行结果，再用现有 AI 对话审查自己的 Git 项目。">
-<meta property="og:title" content="Keeper — What did the diff leave out?">
-<meta property="og:description" content="Follow a deleted call back to the unchanged rule. Explore a code review in your browser.">
-<meta property="og:image" content="https://phunsukhwangdu.github.io/keeper/keeper.png">
-<link rel="icon" href="mark.svg">
-<style>
-:root{color-scheme:dark;--night:#0e1b25;--mint:#8de5ce;--ink:#f4f2eb;--light:#b1c6d2;--rule:#324652;--mono:Menlo,Consolas,monospace}
-*{box-sizing:border-box}
-body{margin:0;background:var(--night);color:var(--ink);font:17px/1.75 "Avenir Next","PingFang SC","Microsoft YaHei",sans-serif}
-a{color:inherit;text-decoration:none}
-a:hover{color:var(--mint)}
-a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #ffd0ab;outline-offset:4px}
-.wrap{max-width:1220px;width:89%;margin:auto}
-header,header a.brand,nav,.links,footer,.bar{display:flex;align-items:center;gap:26px}
-header,footer,.bar{justify-content:space-between}
-header{height:84px;border-bottom:1px solid var(--rule)}
-header a.brand{gap:11px;font-size:24px;font-weight:700;letter-spacing:-.8px}
-.brand small{font:12px var(--mono);letter-spacing:0;color:var(--light)}
-nav,footer{font-size:14px;color:var(--light)}
-nav a:last-child{color:var(--ink);border-left:1px solid var(--rule);padding-left:24px}
-.hero{display:grid;grid-template-columns: .96fr 1.04fr;align-items:center;gap:3.5%;padding:76px 0 84px}
-.kicker,.number{font:600 12px/1.5 var(--mono);letter-spacing:1.8px;color:var(--mint)}
-.kicker:before{content:"";display:inline-block;background:var(--mint);width:8px;height:8px;border-radius:50%;margin-right:9px}
-h1,h2,h3,p{margin:0}
-h1{font-size:clamp(46px,5.15vw,75px);line-height:1.16;letter-spacing:-.05em;margin:21px 0 22px}
-em{color:var(--mint);font-style:normal}
-p{color:var(--light);max-width:32em}
-.links{flex-wrap:wrap;gap:12px;margin-top:30px}
-.cta,.ghost{font-size:15px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:20px;border:1px solid var(--mint);border-radius:7px;background:var(--mint);color:var(--night);min-height:48px;padding:0 21px}
-.ghost{color:var(--ink);background:transparent;border-color:#526773}
-.cta:hover{background:#bbfae9;color:var(--night)}
-.ghost:hover{border-color:var(--mint)}
-.illustration{display:block}
-.illustration img{display:block;width:100%;height:auto}
-.illustration:hover{transform:translateY(-3px)}
-#demo,#install,#review{border-top:1px solid var(--rule);padding:56px 0;scroll-margin:12px}
-.intro{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%}
-h2{font-size:clamp(26px,3vw,38px);line-height:1.35;margin:12px 0;letter-spacing:-.03em}
-h3{font-size:19px;margin-bottom:7px}
-iframe{display:block;border:0;width:100%;height:595px;margin-top:12px;color-scheme:dark}
-.bar,footer{font-size:14px;color:var(--light);gap:16px;flex-wrap:wrap}
-.bar a,.reading a,footer a,details a{color:var(--mint);text-decoration:underline;text-underline-offset:4px}
-#review{display:grid;grid-template-columns:1fr 1fr;gap:5%}
-blockquote{margin:0;border-left:3px solid #ffb59e;padding:0 0 0 23px;align-self:center}
-blockquote p{color:var(--ink);font-size:20px}
-blockquote small{display:block;color:var(--light);font:13px/1.5 var(--mono);margin-top:14px}
-.reading{margin-top:16px;font-size:15px}
-.install{display:grid;grid-template-columns:.82fr 1.18fr;gap:5%;margin-top:8px}
-.shell{background:#08141d;border:1px solid var(--rule);border-radius:9px;min-width:0}
-.shell .bar{padding:10px 18px;border-bottom:1px solid var(--rule);font:13px var(--mono)}
-button{cursor:pointer;font:inherit;color:var(--mint);border:1px solid #40655f;border-radius:5px;background:#152c30;padding:6px 11px}
-button:hover{background:#223e3d}
-pre{font:14px/1.8 var(--mono);color:#d6e9ee;overflow:auto;margin:0;padding:18px}
-details{border-bottom:1px solid var(--rule);padding:17px 0}
-summary{cursor:pointer;color:var(--ink);font-size:16px}
-details p{font-size:15px;max-width:58em;margin-top:9px}
-footer{border-top:1px solid var(--rule);padding:24px 0 48px}
-@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}.illustration,.cta,.ghost{transition:.2s ease}}
-@media(max-width:840px){
-  .wrap{width:89%}.hero,.intro,.install,#review{grid-template-columns:1fr;gap:24px}.hero{padding:50px 0}
-  .illustration{max-width:560px;margin:auto}.hero p{max-width:35em}h1{font-size:clamp(42px,8vw,63px)}
-  nav{gap:14px}nav a:last-child{padding-left:14px}.brand small{display:none}#demo,#install,#review{padding:38px 0}
-  .intro{gap:0}iframe{height:690px}
-}
-@media(max-width:550px){
-  body{font-size:16px}header{height:68px;gap:10px}header a.brand{font-size:21px;gap:7px}
-  nav a:nth-child(-n+2){display:none}.links{gap:10px}.cta,.ghost{padding:0 14px;gap:10px}
-  .hero{padding:44px 0 36px}iframe{height:735px}pre{font-size:13px}
-}
-</style>
+<title>Keeper · Review beyond the diff</title>
+<meta name="description" content="Trace a deleted call to the unchanged rule. Bring evidence from both Git snapshots into your AI code review.">
+<meta property="og:title" content="Keeper · Review beyond the diff">
+<meta property="og:description" content="One job. Two answers. Trace the missing call in a hands-on code review.">
+<meta property="og:image" content="https://phunsukhwangdu.github.io/keeper/press.png">
+<meta property="og:url" content="https://phunsukhwangdu.github.io/keeper/">
+<link rel="icon" href="signet.svg">
+<link rel="stylesheet" href="site.css">
+<script src="press.js" defer></script>
+<script src="site.js" defer></script>
 </head>
-<body>
-<div class="wrap">
-<header>
-  <a class="brand" href="./"><img src="mark.svg" width="34" height="34" alt="">Keeper <small>v0.4.1</small></a>
-  <nav aria-label="主导航">
-    <a href="#demo">互动演示</a><a href="#install">安装</a>
-    <a href="https://github.com/PhunsukhWangdu/keeper/blob/main/README.en.md" lang="en">English</a>
-    <a href="https://github.com/PhunsukhWangdu/keeper">GitHub ↗</a>
-  </nav>
+<body id="top">
+<header class="wrap">
+<a class="brand" href="#top"><img width="38" height="38" src="signet.svg" alt="">Keeper</a>
+<nav aria-label="Navigation">
+<a href="#demo" data-zh="互动演示">Demo</a>
+<a href="#review" data-zh="审查实录">Case study</a>
+<a href="#install" data-zh="安装">Install</a>
+</nav>
+<div class="tools">
+<button type="button" id="language" lang="zh-CN">中文</button>
+<a class="github" href="https://github.com/PhunsukhWangdu/keeper"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.6 3.1 6.2 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1z"/></svg>GitHub <span>↗</span></a>
+</div>
 </header>
 <main>
-  <section class="hero">
-    <div>
-      <div class="kicker">LOCAL CODE REVIEW</div>
-      <h1>只改了一处，<br><em>别处还对吗？</em></h1>
-      <p>Keeper 帮你的 AI 找回 Git diff 之外的关联代码。沿着被删掉的调用，找到仍在生效的规则，再把每条引用核对到原始快照。</p>
-      <div class="links"><a class="cta" href="#demo">试一次审查 <span>↓</span></a><a class="ghost" href="#install">在本地使用 <span>↘</span></a></div>
-    </div>
-    <a class="illustration" href="#demo"><img src="trace.svg" width="660" height="416" alt="从 dashboard.py 第 5 行删除的调用，到 scheduling.py 第 1 行未修改的 is_ready 定义。点击试用。"></a>
-  </section>
-  <section id="demo">
-    <div class="intro">
-      <div><span class="number">01 / REPLAY</span><h2>面板说要等，队列却说就绪。</h2></div>
-      <p>任务依赖 A，A 已经完成。试着切换两种改法，再把空位调到零。哪些条件影响就绪，哪些只影响派发？</p>
-    </div>
-    <iframe title="Keeper 任务就绪判断互动演示" src="demo.html?embed" loading="eager"></iframe>
-    <div class="bar">
-      <span>回放 6 组输入 × 3 个版本的实测结果。页面不调用模型，也不读取你的代码。</span>
-      <a href="demo.html" download="keeper-demo.html">下载离线演示 ↓</a>
-    </div>
-  </section>
-  <section id="review">
-    <div>
-      <span class="number">02 / FIELD NOTES</span>
-      <h2>当 Keeper 审查自己</h2>
-      <p>我们审查了 Keeper 的 23 次提交，发现试验中途停止后，下一轮可能忘记已经证实的严重漏查。修复后，我们把两轮试验的顺序倒过来，又测了一次。</p>
-      <div class="reading"><a href="https://github.com/PhunsukhWangdu/keeper/blob/main/SELF-REVIEW.md">看复现过程和代码位置 ↗</a></div>
-    </div>
-    <blockquote><p>方案已通过终验。批准前，另一轮试验暴露了同一项检查的严重漏查。Keeper 重新核对，拒绝选用这个方案。</p><small>Keeper 0.4.1 · 合成项目复验</small></blockquote>
-  </section>
-  <section id="install">
-    <div class="install">
-      <div><span class="number">03 / QUICKSTART</span><h2>在自己的仓库里试试</h2>
-        <p>准备 Node.js 24、npm 和 Git 2.35+。把最后一行的路径换成你的项目。先看审查范围和缺口，再交给现有 AI 对话。</p>
-        <div class="reading"><a href="https://github.com/PhunsukhWangdu/keeper/blob/main/OPERATIONS.md">复制 Codex 提示词 ↗</a></div>
-      </div>
-      <div class="shell">
-        <div class="bar">bash <button id="copy" type="button" aria-live="polite">复制命令</button></div>
-        <pre tabindex="0"><code id="commands">git clone https://github.com/PhunsukhWangdu/keeper.git
+<section class="hero wrap">
+<div class="copy">
+<div class="cap"><i></i><span data-zh="本地代码审查">Local code review</span></div>
+<h1><span data-zh="看见改动">Review beyond</span><br><em data-zh="之外的代码。">the diff.</em></h1>
+<p data-zh="一行调用被删了，它背后的规则还在生效。Keeper 从 Git 的新旧版本中找回关联代码，交给你正在用的 AI 审查，再逐条核对引用。">A call disappears. Its rule still matters. Keeper finds the unchanged code your AI needs for review and checks each citation against the original Git snapshots.</p>
+<div class="actions">
+<a href="#demo" class="primary"><span data-zh="试一次审查">Try the demo</span><span aria-hidden="true">↓</span></a>
+<button type="button" class="watch" id="watch"><span class="play" aria-hidden="true">▶</span><span data-zh="看视频">Watch video</span><small>0:21</small></button>
+</div>
+</div>
+<figure>
+<a href="#demo" class="plate"><canvas id="art" width="1560" height="1360" role="img" aria-label="A deleted call in dashboard.py leads to is_ready in scheduling.py."></canvas></a>
+<figcaption><span>FIG. 01</span><b></b><span data-zh="从调用到定义">Call to definition</span></figcaption>
+</figure>
+</section>
+<section id="demo" class="wrap part">
+<div class="heading"><div><div class="cap"><span>01 / K01</span><span data-zh="互动演示">Interactive demo</span></div><h2 data-zh="同一个任务，两种答案。">One job. Two answers.</h2></div>
+<p data-zh="任务依赖 A，A 已经完成。比较改法 A 和 B，再把空位调成零。队列和面板应该怎么显示？">A queued job has one dependency, and it’s done. Compare the two patches, then set the available slots to zero. Should readiness change?</p></div>
+<div class="lab">
+<div class="controls">
+<div class="tabs" role="group" aria-label="Version">
+<button data-v="0" aria-pressed="false" data-zh="原版本">Original</button><button data-v="1" aria-pressed="true" data-zh="改法 A">Patch A</button><button data-v="2" aria-pressed="false" data-zh="改法 B">Patch B</button>
+</div>
+<label><span data-zh="任务条件">Scenario</span><select id="scenario">
+<option data-zh="无依赖 · 有空位">No dependencies · 1 slot</option>
+<option selected data-zh="依赖已完成 · 有空位">Dependency done · 1 slot</option>
+<option data-zh="依赖已完成 · 无空位">Dependency done · 0 slots</option>
+<option data-zh="同一任务 · 空位恢复">Same job · slot restored</option>
+<option data-zh="还有一项依赖未完成">One dependency pending</option>
+<option data-zh="任务已结束">Job already complete</option>
+</select></label>
+</div>
+<div class="bench">
+<div class="code">
+<article><div class="row"><b>dashboard.py</b><span id="variant"></span></div><pre id="logic"></pre></article>
+<article><div class="row"><b>scheduling.py</b><span data-zh="未改动 · 第 1 行">Unchanged · L.01</span></div><pre>def is_ready(job, finished):
+    return job["state"] == "queued" and set(job["requires"]) &lt;= finished</pre></article>
+</div>
+<div class="verdict" aria-live="polite">
+<div><span data-zh="任务队列">Queue</span><b id="q"></b></div>
+<div><span data-zh="任务面板">Dashboard</span><b id="d"></b></div>
+<div><span data-zh="派发决定">Dispatch</span><b id="dispatch"></b></div>
+</div>
+</div>
+<div class="note" role="status"><strong id="result"></strong><span id="reason"></span></div>
+</div>
+<div class="beneath"><span data-zh="回放合成样例的 6 组输入 × 3 个版本。网页不读取你的仓库，也不调用模型。">Recorded results from 6 inputs × 3 snapshots. This demo reads no local files and calls no model.</span><a href="demo.html" data-zh="原版中文演示 ↗">Original demo (中文) ↗</a><a href="demo.html" download="keeper-demo.html" data-zh="离线下载 ↓">Download (中文) ↓</a></div>
+</section>
+<section id="review" class="wrap part">
+<div class="cap"><span>02 / GIT</span><span data-zh="从线索到证据">How it works</span></div>
+<h2 data-zh="每条引用，都能回到原文。">Trace each citation to its source.</h2>
+<div class="steps">
+<article><code>01 &nbsp; − / +</code><h3 data-zh="找回被删的调用">Trace a deleted call</h3><p data-zh="对照 Git 的两个版本。沿着原来第 5 行的 is_ready 调用，找到没被这次改动碰过的函数定义。">Keeper follows the old call at dashboard.py line 5 to the definition in scheduling.py, outside the diff.</p></article>
+<article><code>02 &nbsp; { }</code><h3 data-zh="用同一输入对照">Compare the same input</h3><p data-zh="把两处代码交给当前的 AI。让它解释，为什么依赖已经完成，面板却仍在等待。">Give both snippets to your existing AI reviewer. Ask why the dashboard keeps waiting after the dependency finishes.</p></article>
+<article><code>03 &nbsp; ≡</code><h3 data-zh="核对每条引用">Check each citation</h3><p data-zh="Keeper 核对快照、文件路径、行号和原文。审查者判断行为是否正确，结果可以保存和回放。">Keeper checks the snapshot, path, line and quoted text. The reviewer judges the behavior. Save the report for replay.</p></article>
+</div>
+<a class="study" href="https://github.com/PhunsukhWangdu/keeper/blob/main/SELF-REVIEW.md"><div><small data-zh="审查实录   /   23 次提交">CASE STUDY   /   23 COMMITS</small><h3 data-zh="当 Keeper 审查自己">When Keeper reviewed itself</h3></div><p data-zh="试验中途停止后，已知会漏查的方案曾有机会再次获批。0.4.1 在终验和批准前都重查严重案例，两种顺序的复验都拦住了它。">A failed check could qualify again after an interrupted trial. Keeper 0.4.1 rechecked the failure before validation and approval. The fix held in both test orders.</p><span aria-hidden="true">↗</span></a>
+</section>
+<section id="install" class="wrap part">
+<div class="install">
+<div><div class="cap"><span>03 / CLI</span><span data-zh="本地试用">Quickstart</span></div>
+<h2 data-zh="试试自己的代码。">Try your own repo.</h2>
+<p data-zh="准备 Node.js 24、npm 和 Git 2.35+。把最后一行的路径换成你的项目，先检查审查范围，再把允许分享的内容交给 AI。">Use Node.js 24, npm and Git 2.35+. Replace the last path with your project. Inspect the scope before sharing any code with your AI.</p>
+<a class="manual" id="guide" href="https://github.com/PhunsukhWangdu/keeper/blob/main/README.en.md" data-zh="阅读安装指南 ↗">Installation guide ↗</a></div>
+<div class="shell"><div class="row"><b>BASH</b><button id="copy" aria-live="polite" data-zh="复制命令">Copy commands</button></div>
+<pre tabindex="0"><code id="commands">git clone https://github.com/PhunsukhWangdu/keeper.git
 cd keeper
 npm ci
 npm run build
 node dist/cli.js review --worktree --mode daily \
-  --repo /path/to/your/project</code></pre>
-      </div>
-    </div>
-    <details><summary>需要再买一个模型 API 吗？</summary><p>无需额外 API。Keeper 在本地提取证据。让当前有仓库访问权限的 AI 会话读取提示、核实行为并交回 JSON，Keeper 校验引用并保存报告。</p></details>
-    <details><summary>它会改我的代码或者阻止提交吗？</summary><p>默认只读、只报告。工作区新文件需逐个用 --include 指定。发出提示后，项目外的本地数据库会保存审查记录和必要的快照内容。发送材料给模型前请检查范围和授权。</p></details>
-    <details><summary>哪些改动可能看漏？</summary><p>Python、JavaScript 和 TypeScript 支持按名称寻找一跳关联，其他语言主要展示文本。动态调用、别名和截取范围之外的内容仍需人工或模型继续查证。<a href="https://github.com/PhunsukhWangdu/keeper/blob/main/REFERENCE.md">查看能力边界</a></p></details>
-  </section>
-</main>
-<footer><span>Keeper · 0.4.1</span><a href="https://github.com/PhunsukhWangdu/keeper/issues/new/choose">反馈一个脱敏案例 ↗</a></footer>
+  --repo /path/to/your/project</code></pre></div>
 </div>
-<script>
-const demo = document.querySelector('iframe')
-demo.addEventListener('load', () => {
-  if (!demo.contentDocument) return
-  const body = demo.contentDocument.body
-  new ResizeObserver(() => { demo.style.height = Math.ceil(body.getBoundingClientRect().height) + 2 + 'px' }).observe(body)
-})
-const copy = document.querySelector('#copy')
-copy.addEventListener('click', async () => {
-  const code = document.querySelector('#commands')
-  try {
-    await navigator.clipboard.writeText(code.textContent)
-    copy.textContent = '已复制'
-  } catch {
-    window.getSelection().selectAllChildren(code)
-    copy.textContent = '已选中，请手动复制'
-  }
-})
-</script>
-</body>
-</html>
+<details><summary data-zh="还需要另外购买模型 API 吗？">Do I need another model API?</summary><p data-zh="本地提取代码无需额外模型 API。用你已有的 AI 对话判断行为，再交由 Keeper 核对返回的引用。">No extra model API is needed for local evidence collection. Your existing AI reviews the behavior. Keeper checks the returned citations.</p></details>
+<details><summary data-zh="它会改动代码或者阻止提交吗？">Does it edit code or block commits?</summary><p data-zh="默认只读审查，不会阻止提交。新文件需用 --include 逐个指定。审查记录和必要的快照可能保存在仓库外的 ~/.keeper 中。">Daily review reads the target project without editing it or blocking commits. Add new files explicitly with --include. Review records and snapshot content may be stored in ~/.keeper outside the project.</p></details>
+<details><summary data-zh="哪些地方还需要人工补查？">What still needs a closer look?</summary><p data-zh="Python、JavaScript、TypeScript 支持按名称查找一跳关联。别名、动态调用和截断的内容需要继续核对。没有发现问题也不代表验收通过。">Keeper follows names one hop in Python, JavaScript and TypeScript. Check aliases, dynamic calls and truncated context separately. A clean report cannot establish correctness.</p></details>
+</section>
+</main>
+<footer class="wrap"><a class="brand" href="#top"><img width="30" height="30" src="signet.svg" alt="">Keeper <small>v0.4.1</small></a><a href="https://github.com/PhunsukhWangdu/keeper/blob/main/OPERATIONS.md" data-zh="操作手册 ↗">Operations (中文) ↗</a><a href="https://github.com/PhunsukhWangdu/keeper/issues/new/choose" data-zh="提交反馈 ↗">Feedback ↗</a><a href="#top" data-zh="回到顶部 ↑">Top ↑</a></footer>
+<dialog id="film" aria-label="Keeper"><div class="moviebar"><b>Keeper &nbsp; / &nbsp; K01</b><a id="download" download data-zh="下载视频 ↓">Download ↓</a><button id="close" data-zh="关闭 ×">Close ×</button></div>
+<video controls playsinline preload="none" aria-label="Keeper K01"></video></dialog>
+</body></html>
