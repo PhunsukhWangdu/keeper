@@ -1,3 +1,7 @@
+import { excluded, readable } from './content.js'
+import { snapshotId, type Local } from './local.js'
+import type { Index } from './indexing.js'
+import { checks } from './checks.js'
 import { repository } from './git.js'
 import { language, sites, type Site } from './symbols.js'
 
@@ -15,21 +19,29 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-function excluded(path: string) {
-  return /(^|\/)(node_modules|dist|build|vendor|\.venv|__pycache__|coverage)(\/|$)/i.test(path)
-    || /(^|\/)(\.env(\..*)?|id_(rsa|ed25519)|credentials(\..*)?|.*\.(pem|key|p12|pfx|min\.js|map))$/i.test(path)
-}
+export type Scope = { intent?: string; disabled?: string[]; task?: string; history?: string[] }
 
-export function collect(cwd: string, base: string, head: string, contract?: string) {
+export function collect(cwd: string, base: string, head: string, contract?: string,
+    scope: Scope = {}, local?: Local, index?: Index) {
   const git = repository(cwd)
-  const range = git.range(base, head)
-  const trees = { before: git.tree(range.before), after: git.tree(range.after) }
+  const range = local ? { base: local.base, before: local.base, after: snapshotId(local) } : git.range(base, head)
+  const before = git.tree(range.before)
+  const after = local ? new Map(before) : git.tree(range.after)
+  for (const [path, entry] of local?.delta ?? []) {
+    if (entry) after.set(path, entry)
+    else after.delete(path)
+  }
+  const trees = { before, after }
   const paths = new Set([...trees.before.keys(), ...trees.after.keys()])
+  const gaps = new Set<string>()
   const changed = new Set([...paths].filter(path => {
     const a = trees.before.get(path), b = trees.after.get(path)
+    if (a && b?.oid === 'unknown') {
+      gaps.add(path + ': change unknown, ' + b.data?.skip)
+      return false
+    }
     return a?.oid !== b?.oid || a?.mode !== b?.mode
   }))
-  const gaps = new Set<string>()
   function read(side: Side, path: string): Source | undefined {
     const entry = trees[side].get(path)
     if (!entry) return
@@ -37,8 +49,8 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
       gaps.add(`${path}: excluded by path`)
       return
     }
-    const { text, skip } = git.read(entry)
-    if (text === undefined || /-----BEGIN [\w ]*PRIVATE KEY-----/.test(text)) {
+    const { text, skip } = readable(path, git.read(entry))
+    if (text === undefined) {
       gaps.add(`${side} ${path}: ${skip ?? 'private key'}`)
       return
     }
@@ -52,7 +64,8 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
       return []
     }
     try {
-      return sites(lang, source.text)
+      const entry = trees[source.side].get(source.path)!
+      return index ? index.parse(lang, entry.oid, () => source.text) : sites(lang, source.text)
     } catch {
       gaps.add(`${source.side} ${source.path}: syntax analysis failed`)
       return []
@@ -99,7 +112,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
 
   const names = [...new Set([...seeds.values()].map(p => p.name))]
   if (names.length > 64) gaps.add('Symbol search limited to 64 names')
-  const candidates = git.search(range.after, names.slice(0, 64))
+  const candidates = git.search(local ? range.before : range.after, names.slice(0, 64))
     .filter(path => !changed.has(path) && language(path) && !excluded(path))
   const trace = candidates.map((path, i) => ({ path, state: i < 48 ? 'skipped' : 'hit' }))
   const related = []
@@ -115,7 +128,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
       const via = seeds.get(opposite + ':' + point.name)
       if (!via) continue
       const snippet = excerpt(source, point.line - 2, 15)
-      if (snippet.end < point.line || !snippet.text.includes(point.name)) {
+      if (snippet.end < point.line || !snippet.text.split('\n')[point.line - snippet.start]?.includes(point.name)) {
         gaps.add(`${path}: match beyond excerpt`)
         continue
       }
@@ -125,7 +138,10 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     }
   }
   if (related.length > 12) gaps.add('Only the first 12 related files shown')
+  const signals = changes.flatMap(c => [c.path, ...c.versions.map(v => v.text)]).join('\n')
   const evidence = {
+    scopeInput: scope, checks: checks(signals, scope.disabled ?? []),
+    local: local && { kind: local.kind, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related: related.slice(0, 12), gaps: [...gaps],
     scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',

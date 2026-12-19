@@ -3,6 +3,8 @@ import { mkdirSync, openSync, closeSync, constants, fstatSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { snapshotId, type Local } from './local.js'
+import { indexer } from './indexing.js'
 import { repository } from './git.js'
 import type { Feedback, Request, Result } from './review.js'
 
@@ -23,15 +25,14 @@ export function openStore(repo: string) {
   const db = new DatabaseSync(file)
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, request TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, resultHash TEXT);
+    CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);`)
 
   function hash(id: string, data: string) {
     return createHash('sha256').update(JSON.stringify([project, id, data])).digest('hex')
   }
 
-  function load(id: string) {
-    const row = db.prepare('SELECT * FROM runs WHERE id=?').get(id)
-    if (!row) throw new Error('Unknown run for this project')
+  function record(id: string, row: Record<string, unknown>) {
     const request: Request = JSON.parse(String(row.request))
     const result: Result | null = row.result === null ? null : JSON.parse(String(row.result))
     if (request.id !== id || hash(id, String(row.request)) !== row.fingerprint ||
@@ -39,6 +40,13 @@ export function openStore(repo: string) {
           hash(id, String(row.result)) !== row.resultHash)) || (row.result === null && row.resultHash !== null)) {
       throw new Error('Damaged review record')
     }
+    return { request, result }
+  }
+
+  function load(id: string) {
+    const row = db.prepare('SELECT * FROM runs WHERE id=?').get(id)
+    if (!row) throw new Error('Unknown run for this project')
+    const { request, result } = record(id, row)
     const feedback: Feedback[] = db.prepare('SELECT entry,fingerprint FROM feedback WHERE run=? ORDER BY rowid')
       .all(id).map(r => {
         if (hash(id, String(r.entry)) !== r.fingerprint) throw new Error('Damaged feedback')
@@ -47,7 +55,18 @@ export function openStore(repo: string) {
     return { request, result, feedback }
   }
 
-  function save(request: Request) {
+  function snapshot(request: Request): Local | undefined {
+    if (!request.evidence.local) return
+    const id = request.evidence.range.after
+    const row = db.prepare('SELECT data FROM snapshots WHERE id=?').get(id)
+    if (!row) throw new Error('Local snapshot missing')
+    const data = JSON.parse(String(row.data))
+    if (snapshotId(data) !== id) throw new Error('Local snapshot damaged')
+    return data
+  }
+
+  function save(request: Request, local?: Local) {
+    if (local) db.prepare('INSERT OR IGNORE INTO snapshots VALUES(?,?)').run(snapshotId(local), JSON.stringify(local))
     const data = JSON.stringify(request)
     db.prepare('INSERT INTO runs(id,request,fingerprint) VALUES(?,?,?)').run(request.id, data, hash(request.id, data))
   }
@@ -69,16 +88,13 @@ export function openStore(repo: string) {
   function list() {
     return db.prepare('SELECT * FROM runs ORDER BY rowid DESC').all().map(row => {
       const id = String(row.id)
-      if (hash(id, String(row.request)) !== row.fingerprint ||
-          (row.result === null ? row.resultHash !== null : hash(id, String(row.result)) !== row.resultHash)) {
-        return { id, status: 'damaged' }
-      }
-      const { createdAt, mode, evidence }: Request = JSON.parse(String(row.request))
-      const result = row.result === null ? null : JSON.parse(String(row.result))
-      return { id, createdAt, mode, head: evidence.range.after, status: result?.status ?? 'pending' }
+      try {
+        const { request: { createdAt, mode, evidence }, result } = record(id, row)
+        return { id, createdAt, mode, head: evidence.range.after, status: result?.status ?? 'pending' }
+      } catch { return { id, status: 'damaged' } }
     })
   }
-  return { load, save, finish, add, list, close: () => db.close() }
+  return { snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>

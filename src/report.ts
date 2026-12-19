@@ -16,7 +16,7 @@ export function report({ request, result, feedback }: Run, format = 'json') {
     if (!result.bound) lines.push('', '本次回答未能绑定，原请求仍等待有效回答。')
     if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
     for (const f of result.findings) {
-      lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
+      lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · 引用文本 ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
       literal([f.decision, '触发条件　' + f.scenario, '影响　' + f.impact,
         ...f.refs.map(r => `${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))
     }
@@ -29,6 +29,9 @@ export function report({ request, result, feedback }: Run, format = 'json') {
     `变更文件 ${changes.length}/${evidence.changedCount}`, `契约 ${contract?.path ?? '未提供'}`,
     ...changes.flatMap(c => c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)),
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
+    ...(evidence.scopeInput?.intent ? ['任务 ' + evidence.scopeInput.intent] : []),
+    ...(evidence.checks ?? []).map(c => [c.name, c.state, c.reason].join(' ')),
+    ...(evidence.local?.omitted ?? []).map(p => '未纳入 ' + p),
     ...evidence.trace.map(r => '检索 ' + r.path + ' ' + r.state),
     ...gaps.map(g => '取证缺口　' + g), ...(result?.limitations ?? []).map(s => '未验证　' + s),
     ...(result?.errors ?? []).map(s => '错误　' + s)].join('\n'))

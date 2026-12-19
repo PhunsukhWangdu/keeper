@@ -2,7 +2,7 @@ import { realpathSync, existsSync, statSync } from 'node:fs'
 import { resolve as absolute, dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
-type Entry = { mode: string; oid: string }
+export type Entry = { mode: string; oid: string; data?: { text?: string; skip?: string } }
 
 export function repository(cwd: string) {
   cwd = realpathSync.native(cwd)
@@ -12,7 +12,7 @@ export function repository(cwd: string) {
     'GIT_LITERAL_PATHSPECS', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[key]
 
   function git(args: string[], allowNoMatch = false) {
-    const result = spawnSync('git', ['--no-pager', '--no-replace-objects', ...args], {
+    const result = spawnSync('git', ['-c', 'core.fsmonitor=false', '--no-pager', '--no-replace-objects', ...args], {
       cwd, env, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 30_000,
     })
     if (result.error) throw result.error
@@ -37,6 +37,7 @@ export function repository(cwd: string) {
 
   function tree(commit: string) {
     const files = new Map<string, Entry>()
+    if (commit === 'empty') return files
     for (const line of git(['ls-tree', '--full-tree', '-rz', commit]).split('\0')) {
       if (!line) continue
       const tab = line.indexOf('\t')
@@ -49,7 +50,7 @@ export function repository(cwd: string) {
   }
 
   function search(commit: string, names: string[]) {
-    if (!names.length) return []
+    if (commit === 'empty' || !names.length) return []
     // Ignore working-tree diff attributes. read() checks the actual blob for binary data.
     const matches = git(['grep', '--no-color', '-alzF', '--no-textconv', '--full-name',
       ...names.flatMap(name => ['-e', name]), commit, '--', ':/'], true)
@@ -57,6 +58,7 @@ export function repository(cwd: string) {
   }
 
   function read(entry: Entry) {
+    if (entry.data) return entry.data
     if (!entry.mode.startsWith('100')) return { skip: 'symlink or submodule' }
     if (Number(git(['cat-file', '-s', entry.oid])) > 128 * 1024) return { skip: 'over 128 KiB' }
     const text = git(['cat-file', 'blob', entry.oid])
@@ -88,7 +90,11 @@ export function repository(cwd: string) {
         const info = statSync(marker, { throwIfNoEntry: false })
         if (info?.isFile()) {
           const path = git(['rev-parse', '--resolve-git-dir', marker]).slice(0, -1)
-          if (physical(path) === physical(common)) return true
+          let metadata = realpathSync.native(path)
+          while (dirname(metadata) !== metadata) {
+            if (physical(metadata) === physical(common)) return true
+            metadata = dirname(metadata)
+          }
         }
         if (dirname(dir) === dir) return false
         dir = dirname(dir)
@@ -97,5 +103,14 @@ export function repository(cwd: string) {
     return { root, common, identity, containsStorage }
   }
 
-  return { range, tree, search, read, project }
+  function baseline(ref: string) {
+    if (ref === 'HEAD' && !git(['rev-parse', '--quiet', '--verify', 'HEAD'], true)) {
+      const branch = git(['symbolic-ref', 'HEAD']).trim()
+      if (!git(['for-each-ref', '--format=%(refname)', branch]).trim()) return 'empty'
+    }
+    return resolve(ref)
+  }
+  return { range, tree, search, read, project, baseline, git }
 }
+
+export type Git = ReturnType<typeof repository>
