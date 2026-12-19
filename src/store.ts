@@ -73,6 +73,12 @@ export function openStore(repo: string) {
       .all(id).map(row=>readEntry<Feedback>(id,row.entry,row.fingerprint))
   }
 
+  // A bound answer is immutable. A pending read must not acquire feedback
+  // from an answer that arrived after that read.
+  function withFeedback(run:Run) {
+    return {...run,feedback:run.result?.bound ? feedback(run.request.id) : []}
+  }
+
   function snapshot(request: Request): Local | undefined {
     if (!request.evidence.local) return
     const id = request.evidence.range.after
@@ -155,5 +161,5 @@ export function openStore(repo: string) {
     }
     return {events,append}
   }
-  return { experiments, observe, observations, tasks: tasks(db, hash), feedback, preferences: preferences(db, hash, {load,answered}), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { experiments, observe, observations, tasks: tasks(db, hash), withFeedback, preferences: preferences(db, hash, {load,answered}), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }

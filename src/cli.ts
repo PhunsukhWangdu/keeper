@@ -149,13 +149,13 @@ async function main() {
       const result = await review(repo, run.request, response, model, store.snapshot(run.request))
       if (result.bound) store.finish(run.request, result)
       if (result.errors.length) process.exitCode = 1
-      return console.log(report({ ...run, result, feedback:store.feedback(id) }, format))
+      return console.log(report(store.withFeedback({ ...run, result }), format))
     }
     if (command === 'feedback') {
       store.add(id, feedback(run.result, kind, finding, note))
-      return console.log(JSON.stringify(store.feedback(id)))
+      return console.log(JSON.stringify(store.withFeedback(run).feedback))
     }
-    console.log(report({ ...run, feedback:store.feedback(id) }, format))
+    console.log(report(store.withFeedback(run), format))
   } finally {
     store.close()
   }

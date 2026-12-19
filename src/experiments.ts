@@ -38,8 +38,7 @@ export function selected(store:Store) {
 }
 
 export function diagnose(store:Store,id:string) {
-  const {request,result} = store.load(id)
-  const feedback = store.feedback(id)
+  const {request,result,feedback} = store.withFeedback(store.load(id))
   const {checks,trace,changes,gaps} = request.evidence
   return {id, digest:request.digest, feedback, checks, changes, trace, gaps,
     cited:result?.findings.flatMap(f=>f.refs.map(r=>({path:r.path,line:r.line,source:r.source}))),
@@ -95,8 +94,8 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   }
   if (action === 'freeze') {
     const source = requireText(data.source), check = requireText(data.check)
-    const incident = store.load(source)
-    if (!store.feedback(source).some(f=>'kind' in f))
+    const incident = store.withFeedback(store.load(source))
+    if (!incident.feedback.some(f=>'kind' in f))
       throw new Error('Link adjudicated feedback first')
     if (!checks('',[]).some(c=>c.name===check)) throw new Error('Unknown check')
     if (!Array.isArray(data.cases)) throw new Error('Expected cases')
