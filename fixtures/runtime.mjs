@@ -1,6 +1,7 @@
 // Independent host assertions. Only the three synthetic Python inputs cross the Docker boundary.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { readdirSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -48,7 +49,16 @@ try {
       assert.deepEqual(row.reads, Array(7).fill(data===base ? 1 : size))
     }
   }
-  console.log(JSON.stringify({image,base,change,medianNs:[base,change].map(d=>d.scale.map(r=>median(r.ns)))},null,2))
+  const host = {arch:process.arch,platform:process.platform}
+  const runs = result.observations.map(({elapsedMs,stderr})=>({elapsedMs,stderr}))
+  console.log(JSON.stringify({image,host,runs,base,change,medianNs:[base,change].map(d=>d.scale.map(r=>median(r.ns)))},null,2))
   assert.ok(median(change.scale[1].ns)>median(base.scale[1].ns))
+  const file = readdirSync(env.KEEPER_HOME).find(name=>name.endsWith('.sqlite'))
+  const db = new DatabaseSync(join(env.KEEPER_HOME,file))
+  db.exec("INSERT INTO observations SELECT * FROM observations; UPDATE observations SET data='{}' WHERE rowid=1")
+  db.close()
+  const partial=spawnSync(process.execPath,['dist/cli.js','--repo',repo,'observations',id],{env,encoding:'utf8'})
+  assert.equal(partial.status,1)
+  assert.deepEqual(JSON.parse(partial.stdout),[{state:'damaged'},result])
   assert.equal(JSON.parse(cli('report',id)).status,'pending')
 } finally { rmSync(root,{recursive:true,force:true}) }

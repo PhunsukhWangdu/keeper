@@ -110,7 +110,7 @@ export function openStore(repo: string) {
 
   function observations(id:string) {
     return db.prepare('SELECT * FROM observations WHERE run=? ORDER BY rowid').all(id).map(row=>{
-      if (hash(id,String(row.data)) !== row.fingerprint) throw new DamagedRecord('Damaged observation')
+      if (hash(id,String(row.data)) !== row.fingerprint) return {state:'damaged'}
       return JSON.parse(String(row.data))
     })
   }
@@ -144,7 +144,7 @@ export function openStore(repo: string) {
     }
     return {events,append}
   }
-  return { experiments, observe, observations, tasks: tasks(db, hash), preferences: preferences(db, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { experiments, observe, observations, tasks: tasks(db, hash), preferences: preferences(db, hash, available), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
 
 export type Run = ReturnType<ReturnType<typeof openStore>['load']>

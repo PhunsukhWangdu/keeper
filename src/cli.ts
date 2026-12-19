@@ -120,7 +120,11 @@ async function main() {
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
     const run = store.load(id)
-    if (command === 'observations') return console.log(JSON.stringify(store.observations(id),null,2))
+    if (command === 'observations') {
+      const records = store.observations(id)
+      if (records.some(value=>value.state==='damaged')) process.exitCode = 1
+      return console.log(JSON.stringify(records,null,2))
+    }
     if (command === 'probe') {
       if (run.request.mode !== 'daily') throw new Error('Use a daily review for runtime evidence')
       const evidence = probe(restore(repo,run.request,store.snapshot(run.request)),{...values,allowRun:values['allow-run']})

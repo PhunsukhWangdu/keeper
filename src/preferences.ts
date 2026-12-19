@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { findingKey, type Result, type Request } from './review.js'
 
@@ -10,8 +10,11 @@ function signature(findings: Answers) {
   return JSON.stringify(findings.map(findingKey).sort())
 }
 
-export function preferences(db: DatabaseSync, load: (id:string)=>{request:Request;result:Result|null}|undefined) {
+export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>string, load: (id:string)=>{request:Request;result:Result|null}|undefined) {
   db.exec('CREATE TABLE IF NOT EXISTS comparisons(id TEXT PRIMARY KEY, a TEXT, b TEXT, choice TEXT, note TEXT, UNIQUE(a,b))')
+  function binding(a:string,b:string) {
+    return hash('comparison',JSON.stringify([a,b]))
+  }
   function sample(warn: (text:string)=>void) {
     let damaged = 0
     const groups = new Map<string, {id:string; answers:Answers}[]>()
@@ -50,9 +53,13 @@ export function preferences(db: DatabaseSync, load: (id:string)=>{request:Reques
       // The lookup and insert are one write, including when another sampler reversed the order.
       const values = [left,right,right,left]
       db.prepare('INSERT INTO comparisons(id,a,b) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM comparisons WHERE '
-        + pair + ')').run(randomUUID(),a,b,...values)
+        + pair + ')').run(binding(a,b),a,b,...values)
       const row = db.prepare('SELECT * FROM comparisons WHERE ' + pair).get(...values)
       if (!row || row.choice !== null) return []
+      if (binding(String(row.a),String(row.b)) !== row.id) {
+        warn('Skipped comparison with an invalid binding')
+        return []
+      }
       const first = load(String(row.a)), second = load(String(row.b))
       if (!first?.result || !second?.result) throw new Error('Comparison unavailable')
       const { range, changes, gaps, related, contract } = first.request.evidence
@@ -60,12 +67,15 @@ export function preferences(db: DatabaseSync, load: (id:string)=>{request:Reques
       const A = blind(first.result.findings), B = blind(second.result.findings)
       const facts = B.flatMap(f=>f.refs).map(r=>JSON.stringify(r))
       const shared = A.flatMap(f=>f.refs).filter(r=>facts.includes(JSON.stringify(r)))
-      return [{ id:row.id, scope, shared, A, B }]
+      return [{ id:row.id, scope, shared, A, B, limitations:{A:first.result.limitations,B:second.result.limitations} }]
     })
   }
   function prefer(id:string,choice:string,note:string) {
     if (!['A','B','tie','both-wrong','unknown'].includes(choice)) throw new Error('Invalid preference')
-    if (!db.prepare('UPDATE comparisons SET choice=?, note=? WHERE id=? AND choice IS NULL').run(choice,note,id).changes)
+    const row = db.prepare('SELECT a,b FROM comparisons WHERE id=?').get(id)
+    if (!row || binding(String(row.a),String(row.b))!==id ||
+        !db.prepare('UPDATE comparisons SET choice=?, note=? WHERE id=? AND a=? AND b=? AND choice IS NULL')
+          .run(choice,note,id,row.a,row.b).changes)
       throw new Error('Unknown or completed comparison')
     return {id,choice,note}
   }
