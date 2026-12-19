@@ -2,7 +2,7 @@ import { score, type Observation } from './scoring.js'
 import type { openStore } from './store.js'
 
 function strings(value:unknown) {
-  if (!Array.isArray(value) || value.some(s=>typeof s!=='string' || !s.trim()) || new Set(value).size!==value.length)
+  if (!Array.isArray(value) || value.some(s=>typeof s!=='string' || !s.trim() || s.trim()!==s || /^(false|exception):/.test(s)) || new Set(value).size!==value.length)
     throw new Error('Expected distinct root labels')
   return value as string[]
 }
@@ -22,8 +22,8 @@ export function compareModels(store:ReturnType<typeof openStore>, data:Record<st
     for (const finding of result.findings) {
       const label = judgments[finding.id]
       if (typeof label==='string' && required.includes(label)) facts.hit.push(label)
-      else if (typeof label==='string' && /^false:.+/.test(label)) facts.falsePositives.push(label)
-      else if (typeof label==='string' && /^exception:.+/.test(label)) facts.exceptions.push(label)
+      else if (typeof label==='string' && /^false:\S.*$/.test(label) && label===label.trim()) facts.falsePositives.push(label)
+      else if (typeof label==='string' && /^exception:\S.*$/.test(label) && label===label.trim()) facts.exceptions.push(label)
       else facts.pending++
     }
     return {id,model:result.model,digest:request.digest,waitMs:result.responseWaitAndCheckMs,

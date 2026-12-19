@@ -48,7 +48,8 @@ try {
     ['validation','label',commit('def caption(text): return text.title()'),false,false,'Display label only.'],
   ]
   const labels = examples.map(([split,group,head,want,serious,basis])=>({run:packet(head),split,group,want,serious,basis}))
-  const daily = packet(commit('def identity_of(record): return record.number'),'daily')
+  const other = commit('def identity_of(record): return record.number')
+  const daily = packet(other,'daily')
   const rounds=[]
   for (const [action,group,text] of [
     ['extend','orders','def order_key(order): return order.number'],
@@ -57,6 +58,12 @@ try {
     const seal={run:packet(commit(text)),split:'sealed',group,want:true,serious:true,basis:'Independent duplicate prevention must retain an identity check.'}
     const suite={source,diagnosis:'Trigger missed plain identity declarations.',check:'identity',cases:[...labels,seal]}
     run(rsi('freeze'),{...suite,cases:[...labels,{...seal,group:'trace'}]},true)
+    if (action==='extend') {
+      const shifted = {...seal,run:packet(incident)}
+      run(rsi('freeze'),{...suite,cases:[...labels.slice(1),shifted]},true)
+    } else {
+      run(rsi('freeze'),{...suite,cases:[...labels,{...seal,run:packet(other)}]},true)
+    }
     const {id}=cmd(rsi('freeze'),suite)
     const change={action,term:'identity',hypothesis:'Find identity decisions named without hash or key.'}
     const trial=cmd(rsi('trial',id),change)
@@ -100,6 +107,9 @@ try {
   const facts={baseline:a,candidate:b,required:['trace'],serious:['trace'],before:{F1:'trace'},after:{}}
   run(rsi('models'),{...facts,candidate:source},true)
   run(rsi('models'),{...facts,required:['trace','trace']},true)
+  for(const label of ['false:trace','exception:trace',' trace']) {
+    run(rsi('models'),{...facts,required:[label],serious:[label],before:{F1:label}},true)
+  }
   const metrics=cmd(rsi('models'),facts).result.metrics
   assert.equal(metrics.severe.length,1)
   const log=cmd(rsi('log'))

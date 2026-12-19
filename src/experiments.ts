@@ -9,22 +9,55 @@ type Store = ReturnType<typeof openStore>
 type Split = 'dev'|'validation'|'sealed'
 type Label = {run:string; group:string; split:Split; want:boolean; serious:boolean; basis:string}
 type Round = {
-  id:string; version:string; source:string; check:string; diagnosis:string; cases:Label[]
+  id:string; version:string; source:string; sourceKey:string; check:string; diagnosis:string; cases:Label[]
   inputs:string[]; parent:string|null; baseline:Change[]
 }
 type Evaluation = { rows:Comparison[]; metrics:ReturnType<typeof score> }
 type Event = { id:string; time:string } & (
   {kind:'freeze'; round:Round} |
   {kind:'trial'; change:Change; hypothesis:string; dev:Evaluation; validation:Evaluation} |
-  {kind:'shadow'; run:string; before:boolean; after:boolean; elapsedMs:number} |
+  {kind:'shadow'; run:string; key:string; before:boolean; after:boolean; elapsedMs:number} |
   {kind:'judge'; sealed:Evaluation; note:string; preference:string; eligible:boolean} |
   {kind:'select'|'rollback'; note:string} |
-  {kind:'models'; result:ReturnType<typeof compareModels>}
+  {kind:'models'; key:string; result:ReturnType<typeof compareModels>}
 )
 
 function requireText(value:unknown) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('Expected nonempty text')
   return value.trim()
+}
+
+function fingerprint(text:string) {
+  return createHash('sha256').update(text).digest('hex')
+}
+
+// Every exposure goes through the same project ledger. A daily probe counts even if it made no report.
+function partitions(events:Event[]) {
+  const exposed = new Set<string>(), reserved = new Set<string>(), groups = new Set<string>(), held = new Set<string>()
+  const opened = new Set(events.filter(e=>e.kind==='judge').map(e=>e.id))
+  for (const event of events) {
+    if (event.kind==='shadow' || event.kind==='models') exposed.add(event.key)
+    if (event.kind!=='freeze') continue
+    const {sourceKey,inputs,cases:labels} = event.round
+    exposed.add(sourceKey)
+    labels.forEach((label,i)=>{
+      exposed.add(inputs[i])
+      groups.add(label.group)
+      if (label.split==='sealed' && !opened.has(event.id)) {
+        reserved.add(inputs[i])
+        held.add(label.group)
+      }
+    })
+  }
+  function reveal(key:string,group?:string) {
+    if (reserved.has(key) || (group && held.has(group))) throw new Error('Reserved for independent evaluation')
+    exposed.add(key)
+    return key
+  }
+  function seal(key:string, group:string) {
+    if (exposed.has(key) || groups.has(group)) throw new Error('Previously exposed input cannot be sealed')
+  }
+  return {reveal,seal}
 }
 
 function active(events:Event[]) {
@@ -80,7 +113,12 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   if (action === 'log') return {active:parent,events:events.map(e=>e.kind==='freeze'
     ? {...e,round:{...e.round,cases:e.round.cases.filter(c=>c.split!=='sealed' ||
       events.some(s=>s.id===e.id && s.kind==='judge'))}} : e)}
-  if (action === 'models') return record({id,time,kind:'models',result:compareModels(store,data)})
+  const partition = partitions(events)
+  if (action === 'models') {
+    const result = compareModels(store,data)
+    const key = partition.reveal(fingerprint(input(result.before.id,'eval')))
+    return record({id,time,kind:'models',key,result})
+  }
   if (action === 'freeze') {
     const source = requireText(data.source), check = requireText(data.check)
     const incident = store.load(source)
@@ -90,28 +128,26 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     if (!Array.isArray(data.cases)) throw new Error('Expected cases')
     const groups = new Map<string,string>()
     const inputs:string[] = []
-    const prior = events.flatMap(e=>e.kind==='freeze' ? [e.round] : [])
+    const sourceKey = partition.reveal(fingerprint(input(source,incident.request.mode)))
     const cases = data.cases.map((item:Label)=>{
       const {run,group,split,want,serious,basis} = item
       if (!['dev','validation','sealed'].includes(split) || typeof want !== 'boolean' || typeof serious !== 'boolean')
         throw new Error('Invalid case label')
       if (requireText(group) !== group) throw new Error('Use a normalized group label')
       requireText(basis)
-      const key = createHash('sha256').update(input(requireText(run),'eval')).digest('hex')
+      const key = fingerprint(input(requireText(run),'eval'))
+      if (key === sourceKey && split !== 'dev') throw new Error('Source belongs to development')
       if (inputs.includes(key) || (groups.has(group) && groups.get(group)!==split))
         throw new Error('Duplicate input or incident split across partitions')
-      if (prior.some(r=>!events.some(e=>e.id===r.id && e.kind==='judge') &&
-          r.cases.some((c,i)=>c.split==='sealed' && (c.group===group || r.inputs[i]===key))))
-        throw new Error('Incident reserved for independent evaluation')
-      if (split==='sealed' && prior.some(r=>r.inputs.includes(key) || r.cases.some(c=>c.group===group)))
-        throw new Error('Previously exposed incident cannot be sealed')
+      if (split==='sealed') partition.seal(key,group)
+      else partition.reveal(key,group)
       groups.set(group,split)
       inputs.push(key)
       return {run,group,split,want,serious,basis}
     })
     if (!['dev','validation','sealed'].every(s=>cases.some(c=>c.split===s)))
       throw new Error('Need separate development, validation and sealed groups')
-    return record({id,time,kind:'freeze',round:{id,version,source,check,diagnosis:requireText(data.diagnosis),
+    return record({id,time,kind:'freeze',round:{id,version,source,sourceKey,check,diagnosis:requireText(data.diagnosis),
       cases,inputs,parent,baseline:selected(store)}})
   }
 
@@ -155,11 +191,9 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     const run = requireText(data.run)
     const begin = performance.now()
     const text = input(run,'daily')
-    const key = createHash('sha256').update(text).digest('hex')
-    if (round.inputs.some((input,i)=>input===key && round.cases[i].split==='sealed'))
-      throw new Error('Reserved input is not a shadow case')
+    const key = partition.reveal(fingerprint(text))
     const before = requested(text,round.baseline), after = requested(text,[...round.baseline,trial.change])
-    return record({id,time,kind:'shadow',run,before,after,elapsedMs:performance.now()-begin})
+    return record({id,time,kind:'shadow',run,key,before,after,elapsedMs:performance.now()-begin})
   }
   if (action === 'judge' && !judged && history.some(e=>e.kind==='shadow')) {
     const preference = requireText(data.preference)

@@ -73,7 +73,7 @@ echo '{"note":"记录回滚原因"}' | k rsi rollback ROUND
 k rsi log
 ```
 
-4. 替换模型时单独对照。用相同 eval 请求的 replay 分别收取两个独立回答，answer 时明确指定不同 --model。受信任的复核者核实可达性和真值，执行 k rsi models < labels.json。每个发现映射到预先标注的唯一根因、false:误报根因、exception:例外编号，未标注作为待定。下面演示旧版命中而新适配器零发现。费用未知为 null，耗时仅指本地等待与核验。
+4. 替换模型时单独对照。用相同 eval 请求的 replay 分别收取两个独立回答，answer 时明确指定不同 --model。受信任的复核者核实可达性和真值，执行 k rsi models < labels.json。根因编号不带前后空白，不使用 false: 和 exception: 保留前缀。每个发现映射到预先标注的唯一根因、false:误报根因、exception:例外编号，未标注作为待定。下面演示旧版命中而新适配器零发现。费用未知为 null，耗时仅指本地等待与核验。
 
 ```json
 {"baseline":"旧回答运行编号","candidate":"新回答运行编号","required":["root1"],"serious":["root1"],"before":{"F1":"root1"},"after":{}}
