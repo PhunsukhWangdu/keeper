@@ -587,3 +587,20 @@ test('request and local content survive or fail together and a fresh capture rep
   const next = requestId(issue().stdout)
   for(const id of [original,next]) assert.equal(cli(repo,['show',id,'--path','x.py']).stdout,'n = 2')
 })
+
+test('intent on a tracked file preserves a staged deletion and local inventory survives clipping', t => {
+  const {repo, write, git, commit} = project(t)
+  write('empty.py','')
+  for(let i=0;i<32;i++) write(i+'.txt','old')
+  commit()
+  git('rm','--cached','empty.py')
+  git('add','-N','empty.py')
+  assert.equal(JSON.parse(cli(repo,['review','--staged']).stdout).changes[0].kind,'deleted')
+  for(let i=0;i<32;i++) write(i+'.txt','new')
+  write('more.py','print(1)')
+  const args=['review','--worktree','--include','more.py','--format','prompt']
+  const prompt=cli(repo,[...args,'--mode','daily']).stdout
+  assert.match(prompt,/more\.py/)
+  assert.match(cli(repo,['report',requestId(prompt),'--format','markdown']).stdout,/已纳入 more\.py/)
+  assert.doesNotMatch(cli(repo,args).stdout,/more\.py/)
+})

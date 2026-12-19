@@ -9,6 +9,7 @@ export type Local = {
   base: string
   delta: [string, Entry | null][]
   omitted: string[]
+  included: string[]
 }
 
 export function snapshotId(local: Local) {
@@ -43,11 +44,15 @@ export function capture(git: Git, kind: Local['kind'], ref: string, include: str
   }
   const omitted = new Set<string>()
   // An intent-to-add entry also has the empty blob ID. Git distinguishes it from a staged empty file.
-  const additions = new Set(git.git(['diff', '--cached', '--no-relative', '--name-only', '-z', '--no-renames', '--no-ext-diff',
-    '--ita-invisible-in-index', '--diff-filter=A', '--', ':/']).split('\0'))
+  const statuses = git.git(['diff', '--cached', '--no-relative', '--name-status', '-z', '--no-renames', '--no-ext-diff',
+    '--ita-invisible-in-index', '--diff-filter=AD', '--', ':/']).split('\0')
+  const staged = new Map<string, string>()
+  for (let i = 0; i + 1 < statuses.length; i += 2) staged.set(statuses[i+1], statuses[i])
   const current = base === 'empty' || ref === 'HEAD' ? before : git.tree(git.baseline('HEAD'))
   for (const path of files.keys()) {
-    if (!current.has(path) && !additions.has(path)) {
+    if (current.has(path)) {
+      if (kind === 'staged' && staged.get(path) === 'D') files.delete(path)
+    } else if (staged.get(path) !== 'A') {
       files.delete(path)
       if (kind === 'worktree') omitted.add(path)
     }
@@ -75,5 +80,6 @@ export function capture(git: Git, kind: Local['kind'], ref: string, include: str
     if (b && !b.data) b.data = excluded(path) ? { skip: 'excluded by path' } : readable(path, git.read(b))
     delta.push([path, b ?? null])
   }
-  return { base, kind, delta, omitted: [...omitted] }
+  return { base, kind, delta, omitted: [...omitted],
+    included: [...files.keys()].filter(path => !before.has(path)) }
 }

@@ -11,7 +11,7 @@ function prompt(evidence: Evidence, mode: Mode, id: string) {
   const { range, trace, local, ...packet } = evidence
   const scope = mode === 'eval'
     ? '只看下方材料。禁止调用工具、访问仓库或参考其他对话。只能引用材料中可见的行。'
-    : local ? `目标是已固定的 ${local.kind}。用 keeper show ${id} --path 路径 查目标，用 --side before 查基线。不得用当前文件代替。可从基线目录和改动继续查找。`
+    : local ? `目标是已固定的 ${local.kind}。用 keeper show ${id} --path 路径 查目标，用 --side before 查基线。不得用当前文件代替。可从基线目录和改动继续查找。已纳入的新文件 ${JSON.stringify(local.included)}。`
     : `材料是起点。请自主追查遗漏的入口、调用方、测试和反例，可只读使用 git grep、git show 和 git diff。
 before=${range.before}，after=${range.after}。按这两个快照取证，不用工作区替代。可引用材料之外的快照代码。`
   return `独立审查 before 到 after 引入的问题。\n${scope}

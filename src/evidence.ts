@@ -141,7 +141,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   const signals = changes.flatMap(c => [c.path, ...c.versions.map(v => v.text)]).join('\n')
   const evidence = {
     scopeInput: scope, checks: checks(signals, scope.disabled ?? []),
-    local: local && { kind: local.kind, omitted: local.omitted, initial: range.before === 'empty' },
+    local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related: related.slice(0, 12), gaps: [...gaps],
     scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',

@@ -31,6 +31,7 @@ export function report({ request, result, feedback }: Run, format = 'json') {
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
     ...(evidence.scopeInput?.intent ? ['任务 ' + evidence.scopeInput.intent] : []),
     ...(evidence.checks ?? []).map(c => [c.name, c.state, c.reason].join(' ')),
+    ...(evidence.local?.included ?? []).map(p => '已纳入 ' + p),
     ...(evidence.local?.omitted ?? []).map(p => '未纳入 ' + p),
     ...evidence.trace.map(r => '检索 ' + r.path + ' ' + r.state),
     ...gaps.map(g => '取证缺口　' + g), ...(result?.limitations ?? []).map(s => '未验证　' + s),
