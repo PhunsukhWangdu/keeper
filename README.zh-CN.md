@@ -1,8 +1,8 @@
 [![Keeper · 看见改动之外的代码。本地代码审查。](docs/cover-zh.png)](https://phunsukhwangdu.github.io/keeper/?lang=zh)
 
-[**互动演示**](https://phunsukhwangdu.github.io/keeper/?lang=zh#demo)　·　[安装与试跑](#安装与试跑)　·　[21 秒视频](https://phunsukhwangdu.github.io/keeper/keeper-zh.mp4)　·　[English video](https://phunsukhwangdu.github.io/keeper/keeper-en.mp4)　·　[**English**](README.md)
+Keeper 帮你在本地用 AI 审查代码变更。它找出改动范围之外的关联代码，再对照修改前后的 Git 版本逐条核实审查意见里引用的代码。
 
-**调用删了，背后的规则还在生效。** Keeper 沿着旧版本中的调用，找回这次没改的代码，交给你正在用的 AI 一起审查，再对照 Git 原始快照逐条核对引用。
+[**互动演示**](https://phunsukhwangdu.github.io/keeper/?lang=zh#demo)　·　[安装与试跑](#安装与试跑)　·　[21 秒视频](https://phunsukhwangdu.github.io/keeper/keeper-zh.mp4)　·　[English video](https://phunsukhwangdu.github.io/keeper/keeper-en.mp4)　·　[**English**](README.md)
 
 https://github.com/user-attachments/assets/3203e307-ad92-4000-92ce-dd84b7c33851
 

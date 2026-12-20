@@ -1,8 +1,8 @@
 [![Keeper · Review beyond the diff. Local code review.](docs/cover-en.png)](https://phunsukhwangdu.github.io/keeper/?lang=en)
 
-[**Try the demo**](https://phunsukhwangdu.github.io/keeper/?lang=en#demo)　·　[Quickstart](#reproduce-the-example)　·　[21s video](https://phunsukhwangdu.github.io/keeper/keeper-en.mp4)　·　[中文视频](https://phunsukhwangdu.github.io/keeper/keeper-zh.mp4)　·　[**中文说明**](README.zh-CN.md)
+Keeper helps AI assistants review code changes locally. It finds related code outside the diff and checks citations in the review against both Git snapshots.
 
-**A deleted call can hide a rule that still matters.** Keeper follows the old call to unchanged code, brings both sides of the change into your AI review, and checks each citation against the original Git snapshots.
+[**Try the demo**](https://phunsukhwangdu.github.io/keeper/?lang=en#demo)　·　[Quickstart](#reproduce-the-example)　·　[21s video](https://phunsukhwangdu.github.io/keeper/keeper-en.mp4)　·　[中文视频](https://phunsukhwangdu.github.io/keeper/keeper-zh.mp4)　·　[**中文说明**](README.zh-CN.md)
 
 https://github.com/user-attachments/assets/b86c6788-9bb9-42e9-a6fe-6d55e77a2902
 
