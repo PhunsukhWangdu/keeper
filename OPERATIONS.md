@@ -61,6 +61,38 @@ k review "${args[@]}" --citation quote
 
 让同一模型在两个干净会话中分别审查。核对每个发现是否真的可复现，再按[对照流程](#p5)用 `rsi methods` 登记。换模型时用 `replay` 固定其中一份提示，用 `rsi models` 登记。对比前确定必须发现的问题和合理反例，保留所有失败回答。不要把方法和模型一起换掉后将差异归因于某一项。
 
+## 让一次漏报帮助另一个项目
+
+**直接试用。** 在手册开头定义的 `k` 命令中选好目标仓库，运行下列命令。比如付款完成后任务中断，下次进入时还会再扣一次吗？请审查者同时查允许重放的例外。
+
+```bash
+k review --worktree --mode daily --citation quote --lesson lifecycle:interrupt:trace --format prompt
+```
+
+**从自己的漏报开始。** 给 Codex 的提示词可以直接用这段。
+
+> 用 Keeper 复盘这次漏报。先核实原契约、可达步骤、结果和一个应该放过的反例。按原请求的快照补查关键位置，查看原始回答、被过滤的引用和实际材料。已有相同反馈就复用。用 rsi learn 记录复盘，告诉我哪些证据原来就有，哪些能补到，哪些仍然缺失。只带走返回的查法名。另一个项目必须重新取证，不要带入本项目的文件、规则或答案。不要更改默认设置。
+
+1. 用 `k report RUN` 核对原结果。确属漏报时执行 `k feedback RUN missed --note '写明可复现的现象'` 和 `k rsi diagnose RUN`。记下这条反馈在该运行 feedback 数组中的序号，从 1 开始，包括损坏占位。
+2. 由独立复核者在评测结束后填好下面的 JSON。示例值需换成实际证据。依据与反例是复核者的判断，程序只能核对快照和材料覆盖。不要把这些标签给被评模型。
+3. 在项目外保存为 `incident.json`。运行 `k rsi learn RUN < incident.json`。查看本项目 `k rsi log` 的 `axis: "lesson"` 记录，核对每个位置的 original、direct、candidate。任何仍为 false 的候选位置都需要另查。
+
+```json
+{
+  "feedback": 1,
+  "check": "lifecycle",
+  "comparison": "interrupt",
+  "basis": "写入后断开再恢复，第二次读回产生两笔记录",
+  "exception": "写入前断开，恢复时应能完成首次写入",
+  "refs": [{"side":"after","path":"worker.py","line":21,"quote":"save(job)"}]
+}
+```
+
+4. 输出只有查法名，例如 `{"lesson":"lifecycle:interrupt"}`。在另一项目的 review 上显式加 `--lesson lifecycle:interrupt`。只复制这个名字。原始记录和日志包含项目数据，不要跨项目共享。去掉参数就恢复原方法，旧记录仍可回放。
+5. 想知道是否有效，按[独立对照](#p5)对同一份新输入生成两包，唯一变化是是否指定查法。用 `k rsi coverage RUN` 检查候选实际多给了哪些行、增加多少字节。再用 `rsi methods` 登记经独立判读的真实发现、误报和漏报。别把增加材料当成发现问题。记得用同源合理改动做反例。
+
+[查法参数与边界](REFERENCE.md#从漏报提炼查法) · [实测与未解决的问题](docs/p7.md)
+
 ## 改进循环
 
 > 0.4.1 把“预留给独立评测”和“实际测过”分开记录。冻结后立即保护材料，只有测过的严重正例才进入回归。可以用 `npm run fixture:rsi -- /absolute/path/to/4095d5d/dist/cli.js` 加测真实旧客户端，在临时项目复现[跨版本情形](SELF-REVIEW.md)。路径指向另行构建的旧版。

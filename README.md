@@ -82,9 +82,13 @@ Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with
 
 [Cross-project results](docs/p6.md) · [Previous evaluation](docs/p5.md) · [Run your own comparison](OPERATIONS.md#把定位交给-keeper)
 
-## Scope of 0.6.0
+## Can another project use a lesson?
 
-Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
+Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare what the next reader sees after interruptions before and after a write. `rsi learn` checks the evidence for a missed issue locally. Only the investigation method needs to travel. The [pilot](docs/p7.md) retained one more serious issue and introduced a false alarm. This remains opt-in.
+
+## Scope of 0.7.0
+
+By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 
 [**When Keeper reviewed itself**](SELF-REVIEW.md) · Across 23 commits, a review found that stopping a failed trial early could let a later candidate skip a known severe regression. Version 0.4.1 rechecks those cases at final validation and approval. Daily reviews use the default rules unless you pass `--selected`. [Check earlier selections before reusing them](OPERATIONS.md#从早期-p4-试验提交升级).
 
