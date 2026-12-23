@@ -1012,3 +1012,31 @@ test('single-line modifications are visible on both sides without shared lines',
   assert.match(text,/rate = 5/)
   assert.deepEqual(JSON.parse(cli(repo,['rsi','coverage',requestId(text)]).stdout).lost,[])
 })
+
+test('adjudication separates changing assistance from changing model or goal', t=>{
+  const {repo,write,commit}=project(t)
+  write('app.py','available = False')
+  const base=commit()
+  write('app.py','available = True')
+  const head=commit()
+  function review(model,options,hit=false) {
+    const id=requestId(run(repo,base,head,'--format','prompt',...options))
+    const refs=[{side:'after',path:'app.py',line:1,quote:'available = True'}]
+    const findings=hit ? [{decision:'change',scenario:'read',impact:'visible',refs}] : []
+    assert.equal(cli(repo,['answer',id,'--model',model],{requestId:id,findings,limitations:[]}).status,0)
+    return id
+  }
+  const baseline=review('A',[],true), candidate=review('A',['--method','edits','--follow'])
+  const facts={baseline,candidate,required:['visible'],serious:['visible'],before:{F1:'visible'},after:{}}
+  const record=(data,action='methods')=>cli(repo,['rsi',action],data)
+  const out=record(facts)
+  assert.equal(out.status,0,out.stderr)
+  assert.equal(JSON.parse(out.stdout).result.metrics.severe.length,1)
+  assert.equal(record(facts,'models').status,1)
+  const other=review('B',['--method','edits','--follow'])
+  assert.equal(record({...facts,candidate:other}).status,1)
+  assert.equal(record({...facts,candidate:review('A',['--follow','--intent','unrelated'])}).status,1)
+  assert.equal(record({...facts,candidate:review('A',[])}).status,1)
+  assert.equal(record({...facts,baseline:candidate,candidate:other,before:{}},'models').status,0)
+  assert.equal(JSON.parse(cli(repo,['rsi','log']).stdout).events.length,2)
+})

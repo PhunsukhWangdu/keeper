@@ -1,3 +1,4 @@
+import { specimen } from './review.js'
 import { score, type Observation } from './scoring.js'
 import type { openStore } from './store.js'
 
@@ -8,7 +9,7 @@ function strings(value:unknown) {
 }
 
 // Independent host mapping: finding ID -> root label, or an explicit disposition.
-export function compareModels(store:ReturnType<typeof openStore>, data:Record<string,unknown>) {
+export function compareReports(store:ReturnType<typeof openStore>, repo:string, axis:'models'|'methods', data:Record<string,unknown>) {
   const required = strings(data.required), serious = strings(data.serious)
   if (serious.some(root=>!required.includes(root))) throw new Error('Unknown serious label')
   function measure(id: unknown, labels:unknown) {
@@ -26,11 +27,18 @@ export function compareModels(store:ReturnType<typeof openStore>, data:Record<st
       else if (typeof label==='string' && /^exception:\S.*$/.test(label) && label===label.trim()) facts.exceptions.push(label)
       else facts.pending++
     }
-    return {id,model:result.model.trim(),digest:request.digest,waitMs:result.responseWaitAndCheckMs,
-      cost:result.cost, status:result.status, facts, judgments}
+    const {fixed,settings,bytes,changes} = specimen(repo,request,store.snapshot(request))
+    return {fixed,changes,summary:{id,settings,bytes,model:result.model.trim(),digest:request.digest,waitMs:result.responseWaitAndCheckMs,
+      cost:result.cost, status:result.status, facts, judgments}}
   }
-  const before = measure(data.baseline,data.before), after = measure(data.candidate,data.after)
-  if (before.model===after.model || before.digest!==after.digest) throw new Error('Need different adapters and identical packets')
+  const {fixed,changes,summary:before} = measure(data.baseline,data.before)
+  const {fixed:other,summary:after} = measure(data.candidate,data.after)
+  if (axis==='models') {
+    if (before.model===after.model || before.digest!==after.digest) throw new Error('Need different adapters and identical packets')
+  } else {
+    if (before.model!==after.model || fixed!==other) throw new Error('Need the same adapter and frozen input')
+    if (before.digest===after.digest) throw new Error('No effective change to the supplied review')
+  }
   const metrics = score([{run:before.id,required,serious,baseline:before.facts,candidate:after.facts}])
-  return {before,after,required,serious,metrics}
+  return {changes,result:{before,after,required,serious,metrics}}
 }

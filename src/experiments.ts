@@ -5,7 +5,7 @@ import { checks, signals, type Change } from './checks.js'
 import { score } from './scoring.js'
 import { ledger, type Event, type Label, type Split } from './ledger.js'
 import { citationDiagnostics } from './diagnosis.js'
-import { compareModels } from './models.js'
+import { compareReports } from './models.js'
 
 type Store = ReturnType<typeof openStore>
 
@@ -92,10 +92,10 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     if (event.kind === 'freeze') return {id,check:event.round.check,version,parent}
     return event
   }
-  if (action === 'models') {
-    const result = compareModels(store,data)
-    const key = fingerprint(signals(evidenceFor(result.before.id,'eval').changes))
-    return record({id,time,kind:'models',key,result})
+  if (action === 'models' || action === 'methods') {
+    const {changes,result} = compareReports(store,repo,action,data)
+    const key = fingerprint(signals(changes))
+    return record({id,time,kind:action,key,result})
   }
   if (action === 'freeze') {
     const source = requireText(data.source), check = requireText(data.check)

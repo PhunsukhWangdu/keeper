@@ -19,7 +19,7 @@ const usage = `keeper <command> [--repo DIR]
   probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
   observations RUN
   rsi diagnose RUN | rsi coverage RUN | rsi log
-  rsi freeze|models < judge.json
+  rsi freeze|models|methods < judge.json
   rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
@@ -74,7 +74,7 @@ async function main() {
     ['report', ['format']], ['replay', []], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
-  const count = command === 'rsi' ? (['freeze','models','log'].includes(id) ? 2 : 3) : ['feedback','prefer'].includes(command) ? 3 : ['runs', 'review','init','sample','audit','plan'].includes(command) ? 1 : 2
+  const count = command === 'rsi' ? (['freeze','models','methods','log'].includes(id) ? 2 : 3) : ['feedback','prefer'].includes(command) ? 3 : ['runs', 'review','init','sample','audit','plan'].includes(command) ? 1 : 2
   if (!allowed || positionals.length !== count || Object.keys(values).some(k => k !== 'repo' && !allowed.includes(k))) {
     throw new Error(usage)
   }

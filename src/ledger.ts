@@ -1,6 +1,6 @@
 import type { Change } from './checks.js'
 import type { score, Comparison } from './scoring.js'
-import type { compareModels } from './models.js'
+import type { compareReports } from './models.js'
 
 export type Split = 'dev'|'validation'|'sealed'
 export type Label = {run:string; group:string; split:Split; want:boolean; serious:boolean; basis:string}
@@ -15,7 +15,7 @@ export type Event = { id:string; time:string } & (
   {kind:'shadow'; run:string; key?:string; before:boolean; after:boolean; elapsedMs:number} |
   {kind:'judge'; sealed:Evaluation; regressions:Evaluation; note:string; preference:string; eligible:boolean} |
   {kind:'select'|'rollback'; note:string} |
-  {kind:'models'; key?:string; result:ReturnType<typeof compareModels>}
+  {kind:'models'|'methods'; key?:string; result:ReturnType<typeof compareReports>['result']}
 )
 
 // Replay reservations and actual use in order. Holding a question for evaluation
@@ -82,6 +82,7 @@ export function ledger(events:Event[], recover:(run:string)=>string) {
   function apply(event:Event) {
     const {id} = event
     switch (event.kind) {
+      case 'methods':
       case 'models':
         claim(event.key ?? historicalKey(event.result.before.id),'dev',id)
         break

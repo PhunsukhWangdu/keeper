@@ -289,3 +289,16 @@ export function coverage(repo:string, request:Request, local?:Local) {
     gained:[...b].filter(([key])=>!a.has(key)).map(([,p])=>p),
     lost:[...a].filter(([key])=>!b.has(key)).map(([,p])=>p)}
 }
+
+// Hold the original evidence and task fixed when comparing review methods.
+// Recompute from the authenticated snapshot, never trust a host-supplied hash.
+export function specimen(repo:string, request:Request, local?:Local) {
+  const {evidence,format} = restore(repo,request,local)
+  const {method,follow,...scopeInput} = evidence.scopeInput
+  const control = {...evidence,scopeInput,extra:undefined}
+  return {
+    fixed:JSON.stringify([format.version,control]), changes:evidence.changes,
+    settings:{method:method ?? 'default',follow:!!follow},
+    bytes:Buffer.byteLength(prompt(evidence,request.mode,request.id,format)),
+  }
+}
