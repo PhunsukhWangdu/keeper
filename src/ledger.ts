@@ -15,7 +15,9 @@ export type Event = { id:string; time:string } & (
   {kind:'shadow'; run:string; key?:string; before:boolean; after:boolean; elapsedMs:number} |
   {kind:'judge'; sealed:Evaluation; regressions:Evaluation; note:string; preference:string; eligible:boolean} |
   {kind:'select'|'rollback'; note:string} |
-  {kind:'models'|'methods'; key?:string; result:ReturnType<typeof compareReports>['result']}
+  // Both comparisons expose development material. Keep the original event
+  // discriminator so 0.4.1 also honors this reservation on downgrade.
+  {kind:'models'|'methods'; axis?:'models'|'methods'; key?:string; result:ReturnType<typeof compareReports>['result']}
 )
 
 // Replay reservations and actual use in order. Holding a question for evaluation

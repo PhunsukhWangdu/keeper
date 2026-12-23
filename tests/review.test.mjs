@@ -1043,7 +1043,7 @@ test('adjudication separates changing assistance from changing model or goal', t
   assert.equal(record({...facts,candidate:review('A',['--follow','--intent','unrelated'])}).status,1)
   assert.equal(record({...facts,candidate:review('A',[])}).status,1)
   assert.equal(record({...facts,baseline:candidate,candidate:other,before:{}},'models').status,0)
-  assert.equal(JSON.parse(cli(repo,['rsi','log']).stdout).events.length,2)
+  assert.deepEqual(JSON.parse(cli(repo,['rsi','log']).stdout).events.map(e=>e.axis),['methods','models'])
 })
 
 test('numbered evidence labels the same exact lines without accepting line prefixes in quotes', t=>{

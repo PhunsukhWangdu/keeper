@@ -95,7 +95,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   if (action === 'models' || action === 'methods') {
     const {changes,result} = compareReports(store,repo,action,data)
     const key = fingerprint(signals(changes))
-    return record({id,time,kind:action,key,result})
+    return record({id,time,kind:'models',axis:action,key,result})
   }
   if (action === 'freeze') {
     const source = requireText(data.source), check = requireText(data.check)
