@@ -47,6 +47,20 @@ k prefer PAIR both-wrong --note '两边都没有核实写入点'
 
 按实际裁决选用反馈命令。replay 新建请求，重新答复须采用新编号。过往模型和费用只记录宿主提供的部分。不要把独立评测输入、用户反馈或封存答案交给开发候选。对照同一个模型或不同模型时用 eval，每次把单份提示送到可信宿主隔离的独立上下文。不要让被评模型接触仓库、评分标准或另一份报告。
 
+### 把定位交给 Keeper
+
+默认沿用 `--citation line`。试用 `--citation quote` 时只需选定修改前或修改后、文件路径和支持判断的原文。引用重复就再给相邻整行。位置、核验和报告由 Keeper 处理。[引用示例与边界](REFERENCE.md#按原文定位)
+
+想验证变化，可对同一目标分别生成两份提示。
+
+```bash
+args=(--base 'HEAD^' --head HEAD --mode eval --format prompt)
+k review "${args[@]}" --citation line
+k review "${args[@]}" --citation quote
+```
+
+让同一模型在两个干净会话中分别审查。核对每个发现是否真的可复现，再按[对照流程](#p5)用 `rsi methods` 登记。换模型时用 `replay` 固定其中一份提示，用 `rsi models` 登记。对比前确定必须发现的问题和合理反例，保留所有失败回答。不要把方法和模型一起换掉后将差异归因于某一项。
+
 ## 改进循环
 
 > 0.4.1 把“预留给独立评测”和“实际测过”分开记录。冻结后立即保护材料，只有测过的严重正例才进入回归。可以用 `npm run fixture:rsi -- /absolute/path/to/4095d5d/dist/cli.js` 加测真实旧客户端，在临时项目复现[跨版本情形](SELF-REVIEW.md)。路径指向另行构建的旧版。

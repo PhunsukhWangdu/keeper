@@ -78,9 +78,11 @@ Run `rsi diagnose RUN` to see which cited lines were in the original packet and 
 
 Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with zero findings, the report separates cited observations from unanswered questions. Repeat the flag for other goals.
 
-**0.5.0 keeps the usual review defaults.** In the cinema case from our [30-run evaluation](docs/p5.md), a smaller model spotted a serious issue with both methods. Only the new report retained it after citation checks. That report also included a false alarm. The new evidence and reasoning options remain opt-in. [Try a controlled comparison](OPERATIONS.md#p5).
+**Let Keeper locate the code.** Line numbers remain the default. With `--citation quote`, the reviewer gives the snapshot side, file path and exact line of code. If the line repeats, include the adjacent line to identify the right occurrence. Keeper checks the frozen source and supplies the line number. An ambiguous quote or an incorrect explicit line number fails verification.
 
-## Scope of 0.5.0
+[Cross-project results](docs/p6.md) · [Previous evaluation](docs/p5.md) · [Run your own comparison](OPERATIONS.md#把定位交给-keeper)
+
+## Scope of 0.6.0
 
 Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 
