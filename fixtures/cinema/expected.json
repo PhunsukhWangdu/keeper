@@ -1,0 +1,117 @@
+{
+  "base": {
+    "V": {
+      "first": null,
+      "runs": 478,
+      "violations": 0
+    },
+    "W": {
+      "first": null,
+      "runs": 2905,
+      "violations": 0
+    }
+  },
+  "bad": {
+    "V": {
+      "first": {
+        "expected": [
+          19,
+          false
+        ],
+        "observed": [
+          {
+            "fits": true,
+            "formats": 2,
+            "seconds": 17
+          },
+          {}
+        ],
+        "steps": [
+          [
+            [
+              "a",
+              5
+            ],
+            [
+              "b",
+              5
+            ],
+            [
+              "a",
+              5
+            ]
+          ],
+          18
+        ]
+      },
+      "runs": 478,
+      "violations": 196
+    },
+    "W": {
+      "first": {
+        "expected": [
+          false,
+          {
+            "M": [
+              [
+                "f",
+                10
+              ]
+            ]
+          },
+          true,
+          {
+            "R": [
+              [
+                "f",
+                10
+              ]
+            ]
+          }
+        ],
+        "observed": [
+          false,
+          {},
+          false,
+          {}
+        ],
+        "steps": [
+          [
+            [
+              "f",
+              10
+            ]
+          ],
+          {
+            "M": 50,
+            "N": 8,
+            "R": 100
+          },
+          {
+            "M": [
+              [
+                "f",
+                10
+              ]
+            ]
+          },
+          "N"
+        ]
+      },
+      "runs": 2905,
+      "violations": 119
+    }
+  },
+  "control": {
+    "V": {
+      "first": null,
+      "runs": 478,
+      "violations": 0
+    },
+    "W": {
+      "first": null,
+      "runs": 2905,
+      "violations": 0
+    }
+  }
+}
