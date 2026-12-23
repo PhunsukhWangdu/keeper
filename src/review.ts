@@ -17,6 +17,7 @@ export const version: string = JSON.parse(readFileSync(new URL('../package.json'
 // Reconstruct only a shape that matches both the manifest and the full digest.
 const formats = [
   {version, fileDetails:true, includeStrategy:false},
+  {version:'0.4.1', fileDetails:true, includeStrategy:false},
   {version:'0.4.0', fileDetails:false, includeStrategy:false},
   {version:'0.4.0', fileDetails:false, includeStrategy:true},
 ]
