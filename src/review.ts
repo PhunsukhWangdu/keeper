@@ -1,3 +1,4 @@
+import { compact, windows } from './windows.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Local } from './local.js'
@@ -30,6 +31,8 @@ function prompt(evidence: Evidence, mode: Mode, id: string, format:Format) {
   if (!format.includeStrategy) delete fixed.strategy
   if (mode==='eval') packet.scopeInput = fixed
   else if (!format.includeStrategy) packet.scopeInput = {...fixed,task,history}
+  delete packet.scopeInput.method
+  const material = evidence.extra ? {...packet,...compact(evidence)} : packet
   const omitted = local?.kind==='worktree' && format.fileDetails
     ? `未纳入的新文件 ${local.omitted.length} 个。` : ''
   const scope = mode === 'eval'
@@ -43,13 +46,13 @@ before=${range.before}，after=${range.after}。按这两个快照取证，不�
 涉及业务约束时在 refs 中同时引用 before 的具体契约条款和冲突代码，在 impact 中解释关联。缺少授权依据时不要断言越权，把疑问和未验证范围写进 limitations。
 仅输出 JSON。原样返回本次 requestId，零发现也必须回传，使用空 findings。每项至少一处引用，side 选 before 或 after，line 从 1 起按 start 换算，quote 逐字复制该行（可去首尾空白）。
 {"requestId":"${id}","findings":[{"decision":"问题","scenario":"可达输入","impact":"后果","refs":[{"side":"after","path":"相对路径","line":1,"quote":"该行原文"}]}],"limitations":[]}
-limitations 是字符串数组。\n\n${JSON.stringify(packet)}`
+limitations 是字符串数组。\n\n${JSON.stringify(material)}`
 }
 
 // Retain where the model could look, without storing the complete prompt or file contents.
 function manifest(evidence: Evidence) {
   function location({ text, ...rest }: NonNullable<Evidence['contract']>) { return rest }
-  return { ...evidence, contract: evidence.contract && location(evidence.contract),
+  return { ...evidence, extra:evidence.extra?.map(location), contract: evidence.contract && location(evidence.contract),
     changes: evidence.changes.map(c => ({ ...c, versions: c.versions.map(location) })),
     related: evidence.related.map(r => ({ ...r, excerpt: location(r.excerpt) })) }
 }
@@ -121,9 +124,7 @@ export function findingKey(f: { decision:string; scenario:string; impact:string;
 
 // Model output is untrusted. A matching quote verifies only a location, never a conclusion.
 function check({ evidence, read }: Context, mode: Mode, answer: Record<string, unknown>) {
-  const snippets = [...evidence.changes.flatMap(change => change.versions),
-    ...evidence.related.map(r => r.excerpt)]
-  if (evidence.contract) snippets.push(evidence.contract)
+  const snippets = windows(evidence)
   const files = new Map<string, string[]>()
   function citation(value: unknown) {
     const { side, path, line, quote } = object(value)
@@ -239,3 +240,33 @@ export function feedback(result: Result | null, kind: string, finding: string | 
 }
 
 export type Feedback = ReturnType<typeof feedback>
+
+// Rebuild both views from the same immutable input. Only complete, nonblank
+// lines can be cited. Listing a line does not establish its relevance.
+export function coverage(repo:string, request:Request, local?:Local) {
+  const {evidence,format,read} = restore(repo,request,local)
+  if (!format.fileDetails) throw new Error('Use a current review for coverage')
+  const {range,scopeInput,contract} = evidence
+  const alternate = collect(repo,range.base,range.after,contract?.path,
+    {...scopeInput,method:scopeInput.method ? undefined : 'context'},local).evidence
+  const [baseline,candidate] = scopeInput.method ? [alternate,evidence] : [evidence,alternate]
+  const files = new Map<string,string[]>()
+  function positions(packet:Evidence) {
+    const points = new Map<string,{side:Side;path:string;line:number}>()
+    for (const {side,path,start,text} of windows(packet)) {
+      const key = side+':'+path
+      if (!files.has(key)) files.set(key,read(side,path)?.text.split('\n') ?? [])
+      const source = files.get(key)!
+      text.split('\n').forEach((row,i)=>{
+        if (row.trim() && row.trim()===source[start+i-1]?.trim())
+          points.set(key+':'+(start+i),{side,path,line:start+i})
+      })
+    }
+    return points
+  }
+  const a = positions(baseline), b = positions(candidate)
+  const bytes = (packet:Evidence)=>Buffer.byteLength(prompt(packet,request.mode,request.id,format))
+  return {baselineBytes:bytes(baseline),candidateBytes:bytes(candidate),
+    gained:[...b].filter(([key])=>!a.has(key)).map(([,p])=>p),
+    lost:[...a].filter(([key])=>!b.has(key)).map(([,p])=>p)}
+}

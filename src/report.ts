@@ -33,6 +33,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     ...changes.flatMap(c => [
       ...(c.modes ? [`文件模式 ${c.path} ${c.modes.before ?? '–'} → ${c.modes.after ?? '–'}`] : []),
       ...c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)]),
+    ...(evidence.extra ?? []).map(s=>`补查 ${s.side} ${s.path}:${s.start}-${s.end}`),
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),
     ...(evidence.scopeInput?.task ? ['任务编号 ' + evidence.scopeInput.task] : []),
     ...(evidence.scopeInput?.history?.commits ?? []).map(c => c.id + ' ' + c.paths.join(', ')),

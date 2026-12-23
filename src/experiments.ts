@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto'
 import type { openStore } from './store.js'
-import { restore, supportedVersion, version } from './review.js'
+import { coverage, restore, supportedVersion, version } from './review.js'
 import { checks, signals, type Change } from './checks.js'
 import { score } from './scoring.js'
 import { ledger, type Event, type Label, type Split } from './ledger.js'
@@ -50,6 +50,10 @@ export function diagnose(store:Store,id:string) {
 
 export function experiment(store:Store, repo:string, action:string, handle:string|undefined,
     data:Record<string,unknown>, approve:boolean) {
+  if (action==='coverage') {
+    const {request} = store.load(handle!)
+    return coverage(repo,request,store.snapshot(request))
+  }
   const log = store.experiments()
   const events:Event[] = log.events
   const time = new Date().toISOString()

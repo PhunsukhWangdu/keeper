@@ -940,3 +940,29 @@ test('RSI separates missing excerpts from missing files and preserves conflictin
   assert.equal(zero.baseline.missedReports,1)
   assert.equal(zero.state,'incomplete')
 })
+
+test('the same input budget can expose distant edits without dropping either original side', t => {
+  const {repo,write,commit} = project(t)
+  const source = (a,b) => ['start = '+a,...Array.from({length:96},(_,i)=>'unrelated_field_'+i+' = None'),'finish = '+b].join('\n')
+  write('flow.py', source(0,1))
+  const base = commit()
+  write('flow.py', source(1,0))
+  const head = commit()
+  const options = ['--format','prompt']
+  const classic = run(repo,base,head,...options)
+  assert.doesNotMatch(classic,/finish =/)
+  const expanded = run(repo,base,head,...options,'--method','context')
+  assert.ok(Buffer.byteLength(expanded)<=Buffer.byteLength(classic))
+  assert.match(expanded,/finish = 0/)
+  assert.match(expanded,/finish = 1/)
+  const refs = ['before','after'].flatMap((side,i)=>[ {side,path:'flow.py',line:5,quote:'unrelated_field_3 = None'},
+    {side,path:'flow.py',line:98,quote:'finish = '+(1-i)} ])
+  const answer = {findings:[{decision:'a',scenario:'b',impact:'c',refs}],limitations:[]}
+  assert.deepEqual(respond(repo,base,head,'eval',answer,'--method','context').errors,[])
+  assert.equal(respond(repo,base,head,'eval',answer).findings.length,0)
+  const id = requestId(expanded)
+  assert.equal(cli(repo,['replay',id]).stdout.replace(/"requestId":"[^"]+"/,'"requestId":"'+id+'"'),expanded)
+  const diff = JSON.parse(cli(repo,['rsi','coverage',id]).stdout)
+  assert.deepEqual(diff.lost,[])
+  assert.ok(diff.gained.some(p=>p.side==='after' && p.line===98))
+})

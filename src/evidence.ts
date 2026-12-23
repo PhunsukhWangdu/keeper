@@ -1,3 +1,4 @@
+import { edits, extend, type Hints } from './windows.js'
 import { excluded } from './content.js'
 import { snapshots, type Source } from './snapshots.js'
 import { snapshotId, type Local } from './local.js'
@@ -19,7 +20,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { method?:'context'; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
@@ -58,6 +59,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   const rules = basis ? excerpt(basis, 1, 80) : undefined
   if (rules?.clipped) gaps.add('Contract clipped')
   const seeds = new Map<string, Point>()
+  const hints:Hints[] = []
   const changes = []
   if (changed.size > 32) gaps.add('Only the first 32 changed paths inspected')
   for (const path of [...changed].slice(0, 32)) {
@@ -86,6 +88,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
         }
       }
     }
+    if (scope.method && versions.some(v=>v.clipped)) hints.push(edits([before,after].filter((s):s is Source=>!!s)))
     const kind = !trees.before.has(path) ? 'added' : !trees.after.has(path) ? 'deleted' : 'modified'
     const from = trees.before.get(path)?.mode ?? null
     const to = trees.after.get(path)?.mode ?? null
@@ -117,6 +120,10 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
       }
       row.state = related.length < 12 ? 'packet' : 'clipped'
       related.push({ via, match: point, excerpt: snippet })
+      if (scope.method && row.state==='packet' && snippet.clipped) {
+        const matches = points.filter(p=>!p.importOnly && seeds.has((p.role==='definition'?'use:':'definition:')+p.name))
+        hints.push(matches.map(p=>({source,line:p.line})))
+      }
       break
     }
   }
@@ -126,6 +133,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related: related.slice(0, 12), gaps: [...gaps],
+    extra: scope.method ? extend({changes,related:related.slice(0,12)},hints) : undefined,
     scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.

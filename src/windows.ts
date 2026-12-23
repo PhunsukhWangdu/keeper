@@ -1,0 +1,128 @@
+import { diff } from 'node:util'
+import type { Side, Source } from './snapshots.js'
+
+export type Window = Source & { start:number; end:number; clipped:boolean }
+type Change = {path:string; kind:string; modes?:unknown; versions:Window[]}
+type Link = {via:unknown; match:unknown; excerpt:Window}
+type Packet = { changes:Change[]; related:Link[]; extra?:Window[] }
+
+export function windows(packet:Packet & {contract?:Window}) {
+  return [...packet.changes.flatMap(c=>c.versions),...packet.related.map(r=>r.excerpt),
+    ...(packet.extra ?? []),...(packet.contract ? [packet.contract] : [])]
+}
+
+const size = (data:unknown) => Buffer.byteLength(JSON.stringify(data))
+
+// Share only exact whole lines. A clipped last line may be a prefix, so keep
+// it on its own side. Each block names the starting line on every visible side.
+function blocks(versions:Window[]) {
+  const plain = versions.map(v=>({[v.side]:v.start,text:v.text}))
+  if (versions.length!==2) return plain
+  const [a,b] = versions
+  const left = a.text.split('\n'), right = b.text.split('\n')
+  const paired = []
+  // Bound the native diff to the small original excerpts. Keep short matches
+  // inside their surrounding block when sharing costs more than repeating.
+  let i=0, j=0, x=0, y=0
+  function flush() {
+    if (x<i) paired.push({before:a.start+x,text:left.slice(x,i).join('\n')})
+    if (y<j) paired.push({after:b.start+y,text:right.slice(y,j).join('\n')})
+  }
+  const ops = diff(right.slice(0,-1),left.slice(0,-1))
+  for (let p=0;p<ops.length;) {
+    const op = ops[p][0]
+    if (op!==0) {
+      if (op===1) j++
+      else i++
+      p++
+      continue
+    }
+    let count=1
+    while (ops[p+count]?.[0]===0) count++
+    const text=left.slice(i,i+count).join('\n')
+    if (size(text)>size({before:a.start+i,after:b.start+j,text:''})) {
+      flush()
+      paired.push({before:a.start+i,after:b.start+j,text})
+      x=i+count
+      y=j+count
+    }
+    i+=count
+    j+=count
+    p+=count
+  }
+  i=left.length
+  j=right.length
+  flush()
+  return size(paired)<size(plain) ? paired : plain
+}
+
+function block({side,path,start,text}:Window) { return {path,[side]:start,text} }
+
+export function compact({changes,related,extra}:Packet) {
+  return {
+    changes:changes.map(({path,kind,modes,versions})=>({path,kind,modes,blocks:blocks(versions)})),
+    related:related.map(({via,match,excerpt})=>({via,match,excerpt:block(excerpt)})),
+    extra:extra?.map(block),
+    lines:'块中 before、after 数字各为该侧起始行。两者都有则原文相同。',
+  }
+}
+
+// A new adjacent pair also catches the join left by a deletion. This is a
+// search hint, not an edit script. Repeated or moved text can be missed.
+export function* edits(sources:Source[]) {
+  const lines = sources.map(s=>s.text.split('\n'))
+  const pairs = lines.map(rows=>new Set(rows.map((line,i)=>rows[i-1]+'\n'+line)))
+  for (let j=sources.length-1;j>=0;j--) {
+    const rows = lines[j]
+    for (let i=0;i<rows.length;i++) {
+      if (!pairs[1-j]?.has(rows[i-1]+'\n'+rows[i])) yield {source:sources[j],line:i+1}
+    }
+  }
+}
+
+export type Hints = Iterable<{source:Source; line:number}>
+
+// Spend only saved bytes. Interleave files so one large edit cannot consume
+// all the evidence budget before another file gets its first opportunity.
+export function extend(packet:Packet, hints:Hints[]) {
+  const {changes,related} = packet
+  const extra:Window[] = []
+  let remaining = size({changes,related}) - size(compact({changes,related,extra}))
+  if (remaining<0) return
+  const covered = new Map<string,Set<number>>()
+  function rows(side:Side,path:string) {
+    const key = side+':'+path
+    if (!covered.has(key)) covered.set(key,new Set())
+    return covered.get(key)!
+  }
+  for (const w of windows(packet)) {
+    for(let i=w.start;i<=w.end;i++) rows(w.side,w.path).add(i)
+  }
+  function* candidates(stream:Hints) {
+    const cache = new Map<Source,string[]>()
+    for (const {source,line} of stream) {
+      const {side,path} = source
+      const seen = rows(side,path)
+      if (seen.has(line)) continue
+      if (!cache.has(source)) cache.set(source,source.text.split('\n'))
+      const lines = cache.get(source)!
+      let start=line,end=line
+      while(start>1 && start>line-3 && !seen.has(start-1)) start--
+      while(end<lines.length && end<line+6 && !seen.has(end+1)) end++
+      for (let i=start;i<=end;i++) seen.add(i)
+      const text = lines.slice(start-1,end).join('\n')
+      if (text.trim()) yield {side,path,start,end,text,clipped:true}
+    }
+  }
+  let streams = hints.map(candidates)
+  while (remaining>0 && streams.length) {
+    streams = streams.filter(stream=>{
+      const next = stream.next()
+      if (next.done) return false
+      const cost = size(block(next.value)) + Number(extra.length>0)
+      if (cost<=remaining) { remaining-=cost; extra.push(next.value) }
+      return true
+    })
+  }
+  return extra
+}
