@@ -1122,3 +1122,25 @@ test('quote lookup is limited to complete supplied lines in eval and fixed files
   const result=JSON.parse(cli(repo,['answer',local],{...answer,requestId:local}).stdout)
   assert.equal(result.findings[0].refs[0].line,1)
 })
+
+test('switching locator preserves the verified finding, while the evidence scope controls ambiguity', t=>{
+  const {repo,write,commit}=project(t)
+  write('jobs.js','export function run() { return true }')
+  const base=commit()
+  write('jobs.js',['export function run() {','  return false','}',...Array(75).fill(''),
+    'export function stop() {','  return false','}'].join('\n'))
+  const head=commit()
+  const ref={side:'after',path:'jobs.js',quote:'return false'}
+  const answer=(...refs)=>({findings:refs.map(r=>({decision:'declined',impact:'not run',scenario:'start',refs:[r]})),limitations:[]})
+  const fixed={...ref,line:2}
+  const prior=respond(repo,base,head,'eval',answer(fixed),'--citation','line')
+  const resolved=respond(repo,base,head,'eval',answer(ref,fixed))
+  assert.equal(prior.findings.length,1)
+  assert.deepEqual(resolved.findings,prior.findings)
+  const hidden={...ref,above:'export function stop() {'}
+  assert.equal(respond(repo,base,head,'eval',answer(hidden)).findings.length,0)
+  const daily=respond(repo,base,head,'daily',answer(ref,hidden))
+  assert.equal(daily.errors.length,1)
+  assert.equal(daily.findings.length,1)
+  assert.deepEqual(daily.findings[0].refs.map(r=>[r.line,r.source]),[[80,'repository']])
+})
