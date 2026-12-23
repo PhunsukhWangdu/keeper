@@ -7,7 +7,13 @@ type Citation = NonNullable<Run['result']>['findings'][number]['refs'][number]
 export function citationDiagnostics({request, result, feedback}: Run & { feedback: FeedbackRow[] }) {
   if (!result) return {baseline:null}
   const {contract, changes, related, trace} = request.evidence
-  const stages = new Map(trace.map(row => [row.path, row.state]))
+  // Several searches may reach the same file. A later shallow hit cannot
+  // undo a previous read or the exclusion of an already matched snippet.
+  const stages = new Map<string,string>()
+  const depth = ['hit','skipped','read','clipped','packet']
+  for (const {path,state} of trace) {
+    if (depth.indexOf(state)>depth.indexOf(stages.get(path) ?? '')) stages.set(path,state)
+  }
   const shown = [contract, ...changes.flatMap(c => c.versions), ...related.map(r => r.excerpt)]
   function stage(ref: Citation) {
     const {path,side} = ref

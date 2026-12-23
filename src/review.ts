@@ -307,6 +307,7 @@ export function specimen(repo:string, request:Request, local?:Local) {
   const control = lesson ? collect(repo,evidence.range.base,evidence.range.after,
     evidence.contract?.path,scopeInput,local).evidence : {...evidence,scopeInput,extra:undefined}
   return {
+    withoutScope:digest({...evidence,scope:''},request.mode,format),
     fixed:JSON.stringify([format.version,control]), changes:evidence.changes,
     settings:{lesson,citation:format.citation,method:method ?? 'default',compacted:!!evidence.extra,follow:!!follow},
     bytes:Buffer.byteLength(prompt(evidence,request.mode,request.id,format)),

@@ -1048,6 +1048,10 @@ test('adjudication separates changing assistance from changing model or goal', t
   assert.equal(record({...facts,candidate:review('A',[])}).status,1)
   assert.equal(record({...facts,baseline:candidate,candidate:other,before:{}},'models').status,0)
   assert.deepEqual(JSON.parse(cli(repo,['rsi','log']).stdout).events.map(e=>e.axis),['methods','models'])
+  const simple=review('A',['--lesson','scope:boundary'])
+  const traced=review('A',['--lesson','scope:boundary:trace'])
+  const comparison=record({...facts,baseline:simple,candidate:traced,before:{}})
+  assert.equal(JSON.parse(comparison.stdout).result.scopeOnly,true)
 })
 
 test('numbered evidence labels the same exact lines without accepting line prefixes in quotes', t=>{
@@ -1223,4 +1227,17 @@ test('a missed observation transfers a procedure, never its source text or evalu
   assert.equal(result.after.settings.lesson,recipe.lesson)
   assert.equal(result.metrics.improved,false)
   assert.equal(cli(target.repo,['rsi','learn',id],incident).status,1)
+})
+
+test('a second search cannot erase earlier evidence of reading or clipping', t=>{
+  const {repo,write,commit}=project(t)
+  for (let i=1;i<=29;i++) write('s'+String(i).padStart(2,'0')+'.py','def alpha():\n    return '+i)
+  write('go.py','value = alpha()')
+  const base=commit()
+  write('go.py','value = 2 * alpha()')
+  const refs=[13,29].map(i=>({side:'after',path:'s'+i+'.py',line:2,quote:'return '+i}))
+  const answer={findings:[{decision:'same name',scenario:'call',impact:'unknown',refs}],limitations:[]}
+  const report=respond(repo,base,commit(),'daily',answer,'--lesson','lifecycle:interrupt:trace')
+  const diagnosis=JSON.parse(cli(repo,['rsi','diagnose',report.id]).stdout)
+  assert.deepEqual(diagnosis.cited.map(c=>c.stage),['relatedOmitted','relatedOmitted'])
 })

@@ -27,12 +27,12 @@ export function compareReports(store:ReturnType<typeof openStore>, repo:string, 
       else if (typeof label==='string' && /^exception:\S.*$/.test(label) && label===label.trim()) facts.exceptions.push(label)
       else facts.pending++
     }
-    const {fixed,settings,bytes,changes} = specimen(repo,request,store.snapshot(request))
-    return {fixed,changes,summary:{id,settings,bytes,model:result.model.trim(),digest:request.digest,waitMs:result.responseWaitAndCheckMs,
+    const {fixed,settings,bytes,changes,withoutScope} = specimen(repo,request,store.snapshot(request))
+    return {fixed,changes,withoutScope,summary:{id,settings,bytes,model:result.model.trim(),digest:request.digest,waitMs:result.responseWaitAndCheckMs,
       cost:result.cost, status:result.status, facts, judgments}}
   }
-  const {fixed,changes,summary:before} = measure(data.baseline,data.before)
-  const {fixed:other,summary:after} = measure(data.candidate,data.after)
+  const {fixed,changes,withoutScope,summary:before} = measure(data.baseline,data.before)
+  const {fixed:other,withoutScope:otherBody,summary:after} = measure(data.candidate,data.after)
   if (axis==='models') {
     if (before.model===after.model || before.digest!==after.digest) throw new Error('Need different adapters and identical packets')
   } else {
@@ -40,5 +40,6 @@ export function compareReports(store:ReturnType<typeof openStore>, repo:string, 
     if (before.digest===after.digest) throw new Error('No effective change to the supplied review')
   }
   const metrics = score([{run:before.id,required,serious,baseline:before.facts,candidate:after.facts}])
-  return {changes,result:{before,after,required,serious,metrics}}
+  const scopeOnly = axis==='methods' && withoutScope===otherBody
+  return {changes,result:{before,after,required,serious,metrics,scopeOnly}}
 }
