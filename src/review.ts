@@ -166,18 +166,23 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
     return valid
   }
 
+  function inspect(values:unknown) {
+    const refs: ReturnType<typeof citation>[] = []
+    const invalid: string[] = []
+    for (const ref of list(values)) {
+      try { refs.push(citation(ref)) } catch (error) {
+        invalid.push(error instanceof Error ? error.message : 'invalid citation')
+      }
+    }
+    return {refs,invalid}
+  }
+
   const limitations = items('limitations', string)
   const diagnostics: { index: number; refs: ReturnType<typeof citation>[] }[] = []
   const seen = new Set<string>()
   const findings = items('findings', (item, index) => {
     const finding = object(item)
-    const refs: ReturnType<typeof citation>[] = []
-    const invalid: string[] = []
-    for (const ref of list(finding.refs)) {
-      try { refs.push(citation(ref)) } catch (error) {
-        invalid.push(error instanceof Error ? error.message : 'invalid citation')
-      }
-    }
+    const {refs,invalid} = inspect(finding.refs)
     try {
       if (invalid.length) throw new Error(invalid.join(', '))
       if (!refs.length) throw new Error('missing citation')
@@ -213,11 +218,13 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
     if (typeof goal!=='number' || !Number.isSafeInteger(goal) || goal<1 || goal>expected.length || seenGoals.has(goal))
       throw new Error('unknown or repeated goal')
     seenGoals.add(goal)
-    return {goal,observation:string(observation),refs:list(refs).map(citation),unknown:list(unknown).map(string)}
+    const checked = inspect(refs)
+    if (checked.invalid.length) errors.push('goal '+goal+': '+checked.invalid.join(', '))
+    return {goal,observation:string(observation),...checked,unknown:list(unknown).map(string)}
   }) : []
   const goals = expected?.map((target,i)=>{
     const value = observations.find(entry=>entry.goal===i+1)
-    const state = !value?.refs.length ? 'unverified' : value.unknown.length ? 'partial' : 'cited'
+    const state = !value?.refs.length ? 'unverified' : value.unknown.length || value.invalid.length ? 'partial' : 'cited'
     return {target,state,goal:i+1,...value}
   })
   return { goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
