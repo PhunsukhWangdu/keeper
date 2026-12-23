@@ -1066,3 +1066,59 @@ test('numbered evidence labels the same exact lines without accepting line prefi
   assert.equal(quote('last = 2').findings.length,1)
   assert.equal(quote('82 last = 2').findings.length,0)
 })
+
+test('resolve quotations to exact snapshot locations and reject ambiguous or contradictory evidence', t=>{
+  const {repo,write,commit}=project(t)
+  write('terms.md','Declines leave records intact.\n')
+  write('queue.py','def cancel():\n    return False\n')
+  const base=commit()
+  write('queue.py','def cancel():\r\n    return False\r\ndef move():\r\n    return False\r\n')
+  const head=commit()
+  const ref={side:'after',path:'queue.py',quote:'return False'}
+  const decision=refs=>({decision:'reject',scenario:'move',impact:'lost',refs})
+  const rule={side:'before',path:'terms.md',quote:'Declines leave records intact.'}
+  const target={...ref,above:'def move():'}
+  const answer={findings:[decision([rule,target])],limitations:[],
+    goals:[{goal:1,observation:'move',refs:[target],unknown:[]}]}
+  const opts=['--contract','terms.md','--goal','retain state']
+  const ok=respond(repo,base,head,'eval',answer,...opts)
+  assert.equal(ok.status,'reviewed')
+  assert.equal(ok.findings[0].verdict,'risk')
+  assert.deepEqual(ok.findings[0].refs.map(r=>[r.line,r.snapshot]),[[1,base],[4,head]])
+  assert.equal(ok.goals[0].refs[0].line,4)
+  const invalid=[ref,{...target,line:2},{...target,line:null},{...target,above:'move'},
+    {...target,below:''},{...ref,quote:'return'}, {...target,side:'before'}, {...target,path:'terms.md'}]
+  const bad=respond(repo,base,head,'eval',{...answer,findings:[...answer.findings,
+    ...invalid.map(r=>decision([rule,r]))]},...opts)
+  assert.equal(bad.errors.length,invalid.length)
+  assert.deepEqual(bad.findings,ok.findings)
+  assert.equal(bad.status,'incomplete')
+  const legacy=respond(repo,base,head,'eval',answer,...opts,'--citation','line')
+  assert.equal(legacy.findings.length,0)
+  assert.equal(legacy.status,'incomplete')
+})
+
+test('quote lookup is limited to complete supplied lines in eval and fixed files in daily',t=>{
+  const {repo,write,commit}=project(t)
+  write('checkout.py','value = 1')
+  write('archive.py','old = 3')
+  const base=commit()
+  write('checkout.py',['value = 2',...Array(70).fill('# log'),'hidden = True'].join('\n'))
+  const head=commit()
+  const ref={side:'after',path:'checkout.py',quote:'hidden = True'}
+  const answer={findings:[{decision:'changed',scenario:'read',impact:'visible',refs:[ref]}],limitations:[]}
+  assert.equal(respond(repo,base,head,'eval',answer).findings.length,0)
+  const text=run(repo,base,head,'--mode','daily','--format','prompt')
+  const id=requestId(text)
+  write('checkout.py','hidden = True')
+  const report=JSON.parse(cli(repo,['answer',id],{...answer,requestId:id}).stdout)
+  const [match]=report.findings[0].refs
+  assert.deepEqual([match.line,match.source,match.snapshot],[72,'repository',head])
+  const replay=cli(repo,['replay',id]).stdout
+  assert.equal(replay.replaceAll(requestId(replay),id),text)
+  const args=['--worktree','--mode','daily','--format','prompt']
+  const local=requestId(cli(repo,['review',...args]).stdout)
+  write('checkout.py','hidden = False')
+  const result=JSON.parse(cli(repo,['answer',local],{...answer,requestId:local}).stdout)
+  assert.equal(result.findings[0].refs[0].line,1)
+})

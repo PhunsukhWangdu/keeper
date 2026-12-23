@@ -7,7 +7,7 @@ import { audit } from './tasks.js'
 import { capture } from './local.js'
 import { repository } from './git.js'
 import { collect } from './evidence.js'
-import { feedback, prepare, replay, review, restore, show } from './review.js'
+import { currentFormat, feedback, prepare, replay, review, restore, show } from './review.js'
 import { openStore } from './store.js'
 import { report } from './report.js'
 
@@ -24,7 +24,7 @@ const usage = `keeper <command> [--repo DIR]
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after]
-  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--method context|edits|numbered] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--citation quote|line] [--method context|edits|numbered] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   replay RUN
@@ -55,7 +55,7 @@ async function main() {
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
       'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
       approve:{type:'boolean'}, selected:{type:'boolean'},
-      goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
+      citation:{type:'string'}, goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
       finding: { type: 'string' }, note: { type: 'string' },
@@ -70,7 +70,7 @@ async function main() {
     ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side']],
-    ['review', ['method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
+    ['review', ['citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
     ['report', ['format']], ['replay', []], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
@@ -80,6 +80,7 @@ async function main() {
   }
 
   if (command === 'review') {
+    const protocol = currentFormat(values.citation)
     const { staged, worktree, include, intent, disable } = values
     const task = values.task !== undefined
     if (task && (intent !== undefined || base !== undefined || staged)) throw new Error(usage)
@@ -101,8 +102,8 @@ async function main() {
       if (values.goal?.some(goal=>!goal.trim())) throw new Error('Expected a nonempty goal')
       const scope: import('./evidence.js').Scope = {method,follow:values.follow,goals:values.goal,strategy: values.selected ? selected(store!) : undefined, intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
       const { evidence } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, store?.index)
-      if (!store || format === 'json') return console.log(JSON.stringify(evidence, null, 2))
-      const { request, text } = prepare(evidence, mode)
+      if (!store || format === 'json') return console.log(JSON.stringify({...evidence,citation:protocol.citation}, null, 2))
+      const { request, text } = prepare(evidence, mode, undefined, protocol)
       store.save(request, local)
       return console.log(text)
     } finally { store?.close() }

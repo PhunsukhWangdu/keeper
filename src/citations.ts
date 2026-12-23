@@ -1,16 +1,20 @@
 import type { Side, Source } from './snapshots.js'
 import type { Window } from './windows.js'
 
+export type CitationMode = 'line' | 'quote'
 type Location = {side:Side; path:string; line:number}
 
 // Coverage, eval validation and daily attribution must agree on complete
 // lines. Only a clipped final line needs a second read of the snapshot.
 export function citations(read:(side:Side,path:string)=>Source|undefined) {
   const files = new Map<string,string[]>()
-  function original({side,path,line}:Location) {
+  function file(side:Side,path:string) {
     const key = side+':'+path
     if (!files.has(key)) files.set(key,read(side,path)?.text.split('\n') ?? [])
-    return files.get(key)?.[line-1]?.trim()
+    return files.get(key)!
+  }
+  function original({side,path,line}:Location) {
+    return file(side,path)[line-1]?.trim()
   }
   function key({side,path,line}:Location) { return side+':'+path+':'+line }
   function index(snippets:Window[]) {
@@ -30,8 +34,69 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
       const row = rows.get(key(location))
       if (row && (!row.clipped || row.quote===original(location))) return row.quote
     }
+    // Build the reverse lookup once per cited file. The eval namespace is
+    // the set of visible locations, never the rest of the repository.
+    const indexes = new Map<string,Map<string,number[]>>()
+    function lookup(side:Side,path:string,packetOnly:boolean) {
+      const id = [packetOnly,side,path].join(':')
+      const known = indexes.get(id)
+      if (known) return known
+      const byText = new Map<string,number[]>()
+      function add(text:string|undefined,line:number) {
+        if (!text) return
+        const lines = byText.get(text) ?? []
+        lines.push(line)
+        byText.set(text,lines)
+      }
+      if (packetOnly) {
+        for (const {location} of rows.values()) {
+          if (location.side===side && location.path===path) add(exposed(location),location.line)
+        }
+      } else file(side,path).forEach((row,i)=>add(row.trim(),i+1))
+      indexes.set(id,byText)
+      return byText
+    }
+
+    function resolve(input:Record<string,unknown>, protocol:CitationMode, packetOnly:boolean) {
+      const {side,path,line} = input
+      if ((side!=='before' && side!=='after') || typeof path!=='string') throw new Error('invalid citation')
+      function text(value:unknown) {
+        if (typeof value!=='string' || !value.trim()) throw new Error('expected nonempty text')
+        return value.trim()
+      }
+      const quote = text(input.quote)
+      const above = protocol==='quote' && input.above!==undefined ? text(input.above) : undefined
+      const below = protocol==='quote' && input.below!==undefined ? text(input.below) : undefined
+      const source = packetOnly ? exposed : original
+      const matches = (n:number) => {
+        return (above===undefined || source({side,path,line:n-1})===above)
+          && (below===undefined || source({side,path,line:n+1})===below)
+      }
+      let number:number
+      if (line!==undefined || protocol==='line') {
+        // An explicit position is an assertion. Never search for a better one.
+        if (typeof line!=='number' || !Number.isSafeInteger(line) || line<1) throw new Error('invalid citation')
+        number=line
+      } else {
+        const candidates = lookup(side,path,packetOnly).get(quote) ?? []
+        let found
+        for (const n of candidates) {
+          if (!matches(n)) continue
+          if (found!==undefined) throw new Error('ambiguous citation')
+          found=n
+        }
+        if (found===undefined) throw new Error('no exact citation in review scope')
+        number=found
+      }
+      const location = {side,path,line:number} as const
+      const visible = exposed(location)===quote
+      if (!visible && packetOnly) throw new Error('citation outside supplied evidence or wrong quote')
+      if ((!visible && original(location)!==quote) || !matches(number))
+        throw new Error('citation does not match snapshot')
+      return {...location,quote,visible}
+    }
     return {
-      visible:(location:Location,quote:string)=>exposed(location)===quote,
+      resolve,
       positions() {
         const positions = new Map<string,Location>()
         for (const [id,{location}] of rows) if (exposed(location)) positions.set(id,location)
@@ -39,5 +104,5 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
       },
     }
   }
-  return {index,original}
+  return {index}
 }
