@@ -58,6 +58,8 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 [复制给 Codex 的完整指令](OPERATIONS.md#当前-codex-对话提示词)包含回答回传、原文核对和报告生成。提示和回传涉及代码，工作区快照、引用与反馈可能保存在仓库外的 `~/.keeper`。按项目授权决定哪些内容可交给模型。
 
+用 `rsi diagnose RUN` 查看每个发现用了哪些初始材料，哪些证据靠补查取得。[如何读懂复盘结果](REFERENCE.md#p50--复盘引用)
+
 ## 当前边界
 
 - **0.4.1 可用于本地只读审查。** Python、JavaScript、TypeScript 支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。

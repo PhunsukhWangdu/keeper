@@ -4,6 +4,7 @@ import { restore, supportedVersion, version } from './review.js'
 import { checks, signals, type Change } from './checks.js'
 import { score } from './scoring.js'
 import { ledger, type Event, type Label, type Split } from './ledger.js'
+import { baseline } from './diagnosis.js'
 import { compareModels } from './models.js'
 
 type Store = ReturnType<typeof openStore>
@@ -40,7 +41,7 @@ export function selected(store:Store) {
 export function diagnose(store:Store,id:string) {
   const {request,result,feedback} = store.withFeedback(store.load(id))
   const {checks,trace,changes,gaps} = request.evidence
-  return {id, digest:request.digest, feedback, checks, changes, trace, gaps,
+  return {id, digest:request.digest, baseline:baseline({request,result,feedback}), feedback, checks, changes, trace, gaps,
     cited:result?.findings.flatMap(f=>f.refs.map(r=>({path:r.path,line:r.line,source:r.source}))),
     filtered:result?.diagnostics, errors:result?.errors, limitations:result?.limitations,
     state:result?.status ?? 'pending',

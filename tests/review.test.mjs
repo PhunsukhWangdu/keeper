@@ -896,3 +896,42 @@ test('a literal lookup is independent of inherited path matching preferences',t=
     assert.equal(result.stdout,'x = 1',result.stderr)
   }
 })
+
+test('RSI separates missing excerpts from missing files and preserves conflicting feedback', t => {
+  const {repo, write, commit} = project(t)
+  const gap = '\n'.repeat(120)
+  const last = 'export const expiry = 30'
+  write('api.ts', 'export const flag = 1' + gap + last)
+  write('notes.txt', 'Read the agreement')
+  const base = commit()
+  write('api.ts', 'export const flag = 2' + gap + 'export const expiry = 31')
+  const head = commit()
+  const first = {path:'api.ts', side:'after', line:1, quote:'export const flag = 2'}
+  const before = {path:'api.ts', side:'before', line:121, quote:last}
+  const other = {path:'notes.txt', side:'after', line:1, quote:'Read the agreement'}
+  const finding = {decision:'Policy drift',scenario:'Late request',impact:'Different outcomes'}
+  const answer = respond(repo,base,head,'daily',{limitations:[],findings:[
+    {...finding,refs:[first,before,before]}, {...finding,decision:'Other rule',refs:[other,before]},
+  ]})
+  assert.equal(answer.findings.length,2)
+  for (const kind of ['confirmed','exception'])
+    assert.equal(cli(repo,['feedback',answer.id,kind,'--finding','F1']).status,0)
+  // Diagnosis must still describe the original packet after the project moves on.
+  write('api.ts','removed')
+  commit()
+  const result = JSON.parse(cli(repo,['rsi','diagnose',answer.id]).stdout)
+  assert.equal(result.baseline.citations,5)
+  assert.equal(result.baseline.locations,3)
+  assert.equal(result.baseline.byStage.packet,1)
+  assert.equal(result.baseline.byStage.changedExcerpt,1)
+  assert.equal(result.baseline.byStage.untracked,1)
+  assert.deepEqual(result.baseline.findings.map(f=>f.feedback),[['confirmed','exception'],[]])
+  assert.equal(result.baseline.findings[1].byStage.changedExcerpt,1)
+  assert.equal(result.state,'incomplete')
+  const empty = respond(repo,base,head,'daily',{limitations:[],findings:[]})
+  assert.equal(cli(repo,['feedback',empty.id,'missed','--note','Later report']).status,0)
+  const zero = JSON.parse(cli(repo,['rsi','diagnose',empty.id]).stdout)
+  assert.equal(zero.baseline.locations,0)
+  assert.equal(zero.baseline.missedReports,1)
+  assert.equal(zero.state,'incomplete')
+})

@@ -51,6 +51,8 @@ k prefer PAIR both-wrong --note '两边都没有核实写入点'
 
 > 0.4.1 把“预留给独立评测”和“实际测过”分开记录。冻结后立即保护材料，只有测过的严重正例才进入回归。可以用 `npm run fixture:rsi -- /absolute/path/to/4095d5d/dist/cli.js` 加测真实旧客户端，在临时项目复现[跨版本情形](SELF-REVIEW.md)。路径指向另行构建的旧版。
 
+拿到开发复核后，按原始发现登记 `k feedback RUN confirmed --finding F1 --note "复现依据与修复提交"`，误报和例外分别用 `false-positive` 和 `exception`。漏报用 `k feedback RUN missed --note "复现依据"`。运行 `k rsi diagnose RUN`，优先看 `baseline.findings` 中已确认问题依赖哪些补查。缺证据时保留待定。即使没有新发现，原有的缺口和运行状态也保留。
+
 最简自检用 npm run fixture:rsi。实际使用时，开发者通过 rsi diagnose RUN 追查哪一步漏了，宿主据此提出一个假设。先在临时仓库独立核验正例和合理反例。先用 review 生成可还原的请求，所有材料来自**同一项目**。freeze 的 cases 三组都用 eval。已收到反馈的来源可以是 daily 或 eval，shadow 旁路只接受 daily。检查的是程序有没有要求模型查指定问题，不需要先让模型回答测试包。不要让模型裁决自己的答案。私有项目不跨库复用，脱敏后应在合成项目重新复现并登记反馈。
 
 1. 用 k rsi diagnose RUN 查看反馈、检索、展示、引用与错误。由独立操作者用 k rsi freeze < suite.json 冻结本轮起点。返回编号 ROUND。开发与验证按材料指纹和事故组双向隔离，先后顺序不影响结果。已有验证材料不能用作开发例、反馈来源、旁路或模型对照。近似变体由宿主归为同组，已开封材料可转入开发回归。示意输入如下，必须替换为真实编号和独立判据。

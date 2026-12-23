@@ -72,6 +72,8 @@ Keeper collects evidence locally without a separate model API. Check what your A
 
 <a name="当前边界"></a>
 
+Run `rsi diagnose RUN` to see which cited lines were in the original packet and which needed follow-up. [Reading the evidence baseline](REFERENCE.md#p50--复盘引用).
+
 ## Scope of 0.4.1
 
 Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
