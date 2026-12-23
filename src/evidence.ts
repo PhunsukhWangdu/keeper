@@ -20,7 +20,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { method?:'context'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { method?:'context'|'edits'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
@@ -120,7 +120,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
       }
       row.state = related.length < 12 ? 'packet' : 'clipped'
       related.push({ via, match: point, excerpt: snippet })
-      if (scope.method && row.state==='packet' && snippet.clipped) {
+      if (scope.method==='context' && row.state==='packet' && snippet.clipped) {
         const matches = points.filter(p=>!p.importOnly && seeds.has((p.role==='definition'?'use:':'definition:')+p.name))
         hints.push(matches.map(p=>({source,line:p.line})))
       }

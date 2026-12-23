@@ -24,7 +24,7 @@ const usage = `keeper <command> [--repo DIR]
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after]
-  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--method context] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--method context|edits] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   replay RUN
@@ -97,7 +97,7 @@ async function main() {
       if (history && history.from !== start) throw new Error('Task start is not an ancestor of target')
       const local = staged || worktree ? capture(git, staged ? 'staged' : 'worktree', start, include ?? [], plan?.base === 'empty') : undefined
       const method = values.method
-      if (method!==undefined && method!=='context') throw new Error(usage)
+      if (method!==undefined && method!=='context' && method!=='edits') throw new Error(usage)
       if (values.goal?.some(goal=>!goal.trim())) throw new Error('Expected a nonempty goal')
       const scope: import('./evidence.js').Scope = {method,follow:values.follow,goals:values.goal,strategy: values.selected ? selected(store!) : undefined, intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
       const { evidence } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, store?.index)
