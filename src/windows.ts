@@ -20,6 +20,7 @@ function blocks(versions:Window[]) {
   if (versions.length!==2) return plain
   const [a,b] = versions
   const left = a.text.split('\n'), right = b.text.split('\n')
+  if (left.length===1 || right.length===1) return plain
   const paired = []
   // Bound the native diff to the small original excerpts. Keep short matches
   // inside their surrounding block when sharing costs more than repeating.

@@ -1000,3 +1000,15 @@ test('named goals survive zero findings, unsupported claims and partial evidence
   assert.equal(reply([item,{...item,goal:2}]).status,'reviewed')
   assert.equal(reply([item,item,{...item,goal:2}]).status,'incomplete')
 })
+
+test('single-line modifications are visible on both sides without shared lines', t => {
+  const {repo,write,commit}=project(t)
+  write('rate.py','rate = 4\n')
+  const base=commit()
+  write('rate.py','rate = 5\n')
+  const head=commit()
+  const text=run(repo,base,head,'--format','prompt','--method','context')
+  assert.match(text,/rate = 4/)
+  assert.match(text,/rate = 5/)
+  assert.deepEqual(JSON.parse(cli(repo,['rsi','coverage',requestId(text)]).stdout).lost,[])
+})
