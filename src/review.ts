@@ -1,3 +1,4 @@
+import { citations } from './citations.js'
 import { compact, windows } from './windows.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -131,22 +132,17 @@ export function findingKey(f: { decision:string; scenario:string; impact:string;
 
 // Model output is untrusted. A matching quote verifies only a location, never a conclusion.
 function check({ evidence, read }: Context, mode: Mode, answer: Record<string, unknown>) {
-  const snippets = windows(evidence)
-  const files = new Map<string, string[]>()
+  const {index,original} = citations(read)
+  const packet = index(windows(evidence))
   function citation(value: unknown) {
     const { side, path, line, quote } = object(value)
     if ((side !== 'before' && side !== 'after') || typeof path !== 'string' ||
         typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) throw new Error('invalid citation')
     const text = string(quote)
-    const visible = snippets.find(s => s.side === side && s.path === path &&
-      s.text.split('\n')[line - s.start]?.trim() === text)
+    const location = {side,path,line} as const
+    const visible = packet.visible(location,text)
     if (!visible && mode === 'eval') throw new Error('citation outside supplied evidence or wrong quote')
-    // The last line of a clipped excerpt might be only a prefix.
-    if (!visible || (visible.clipped && line === visible.end)) {
-      const key = side + ':' + path
-      if (!files.has(key)) files.set(key, read(side, path)?.text.split('\n') ?? [])
-      if (files.get(key)?.[line - 1]?.trim() !== text) throw new Error('citation does not match snapshot')
-    }
+    if (!visible && original(location)!==text) throw new Error('citation does not match snapshot')
     return { side, path, line, quote: text, snapshot: evidence.range[side], source: visible ? 'packet' : 'repository' }
   }
 
@@ -275,26 +271,14 @@ export function coverage(repo:string, request:Request, local?:Local) {
   const {evidence,format,read} = restore(repo,request,local)
   if (!format.fileDetails) throw new Error('Use a current review for coverage')
   const {range,scopeInput,contract} = evidence
-  const alternate = collect(repo,range.base,range.after,contract?.path,
-    {...scopeInput,method:scopeInput.method ? undefined : 'context'},local).evidence
-  const [baseline,candidate] = scopeInput.method ? [alternate,evidence] : [evidence,alternate]
-  const files = new Map<string,string[]>()
-  function positions(packet:Evidence) {
-    const points = new Map<string,{side:Side;path:string;line:number}>()
-    for (const {side,path,start,text} of windows(packet)) {
-      const key = side+':'+path
-      if (!files.has(key)) files.set(key,read(side,path)?.text.split('\n') ?? [])
-      const source = files.get(key)!
-      text.split('\n').forEach((row,i)=>{
-        if (row.trim() && row.trim()===source[start+i-1]?.trim())
-          points.set(key+':'+(start+i),{side,path,line:start+i})
-      })
-    }
-    return points
-  }
-  const a = positions(baseline), b = positions(candidate)
+  const baseline = scopeInput.method ? {...evidence,extra:undefined,scopeInput:{...scopeInput,method:undefined}} : evidence
+  const candidate = scopeInput.method ? evidence : collect(repo,range.base,range.after,contract?.path,
+    {...scopeInput,method:'context'},local).evidence
+  const {index} = citations(read)
+  const a = index(windows(baseline)).positions(), b = index(windows(candidate)).positions()
   const bytes = (packet:Evidence)=>Buffer.byteLength(prompt(packet,request.mode,request.id,format))
-  return {baselineBytes:bytes(baseline),candidateBytes:bytes(candidate),
+  return {method:candidate.scopeInput.method, compacted:!!candidate.extra,
+    baselineBytes:bytes(baseline),candidateBytes:bytes(candidate),
     gained:[...b].filter(([key])=>!a.has(key)).map(([,p])=>p),
     lost:[...a].filter(([key])=>!b.has(key)).map(([,p])=>p)}
 }
@@ -307,7 +291,7 @@ export function specimen(repo:string, request:Request, local?:Local) {
   const control = {...evidence,scopeInput,extra:undefined}
   return {
     fixed:JSON.stringify([format.version,control]), changes:evidence.changes,
-    settings:{method:method ?? 'default',follow:!!follow},
+    settings:{method:method ?? 'default',compacted:!!evidence.extra,follow:!!follow},
     bytes:Buffer.byteLength(prompt(evidence,request.mode,request.id,format)),
   }
 }
