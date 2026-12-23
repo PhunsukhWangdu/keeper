@@ -27,6 +27,16 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     lines.push('已核对引用原文，业务关联仍需复核。')
     literal(`模型（宿主声明） ${result.model ?? '未知'} · 费用未知 · 回传处理 ${result.responseWaitAndCheckMs} ms · ${result.finishedAt}`)
   }
+  if (evidence.scopeInput.goals) {
+    lines.push('## 业务目标 · 引用原文不能证明行为通过')
+    evidence.scopeInput.goals.forEach((target,i)=>{
+      const row = result?.goals?.[i]
+      const state = row?.state==='cited' ? '有引用' : row?.state==='partial' ? '仍有缺口' : '未核实'
+      literal([`${i+1} ${target} · ${state}`,row?.observation ?? '',
+        ...(row?.refs ?? []).map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
+        ...(row?.unknown ?? []).map(s=>'未验证　'+s)].join('\n'))
+    })
+  }
   lines.push('## 范围与缺口')
   literal([`请求基线 ${range.base}`, `before ${range.before}`, `after  ${range.after}`, `摘要 ${digest}`,
     `变更文件 ${changes.length}/${evidence.changedCount}`, `契约 ${contract?.path ?? '未提供'}`,

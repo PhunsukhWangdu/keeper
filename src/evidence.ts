@@ -20,7 +20,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { method?:'context'; follow?:boolean; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { method?:'context'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {

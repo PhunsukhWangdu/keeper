@@ -980,3 +980,23 @@ test('follow changes the reasoning instruction alone and can be removed on the s
   assert.notEqual(a.replace(requestId(a),''),b.replace(requestId(b),''))
   assert.equal(prompt().replace(/"requestId":"[^"]+"/,'"requestId":"'+requestId(a)+'"'),a)
 })
+
+test('named goals survive zero findings, unsupported claims and partial evidence', t => {
+  const {repo,write,commit}=project(t)
+  write('route.py','loaded = False')
+  const base=commit()
+  write('route.py','loaded = True')
+  const head=commit()
+  const args=['--goal','visible','--goal','retained']
+  const reply=goals=>respond(repo,base,head,'eval',{findings:[],limitations:[],goals},...args)
+  const ref={side:'after',path:'route.py',line:1,quote:'loaded = True'}
+  const item={goal:1,observation:'read',refs:[ref],unknown:[]}
+  const partial=reply([item,{...item,goal:2,refs:[{...ref,line:9}]}])
+  assert.equal(partial.status,'incomplete')
+  assert.deepEqual(partial.goals.map(g=>g.state),['cited','unverified'])
+  assert.match(cli(repo,['report',partial.id,'--format','markdown']).stdout,/retained/)
+  assert.equal(reply().status,'incomplete')
+  assert.equal(reply([item,{...item,goal:2,unknown:['retry']}]).status,'incomplete')
+  assert.equal(reply([item,{...item,goal:2}]).status,'reviewed')
+  assert.equal(reply([item,item,{...item,goal:2}]).status,'incomplete')
+})
