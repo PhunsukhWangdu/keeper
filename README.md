@@ -78,7 +78,7 @@ Run `rsi diagnose RUN` to see which cited lines were in the original packet and 
 
 Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with zero findings, the report separates cited observations from unanswered questions. Repeat the flag for other goals.
 
-**0.5.0 keeps the usual review defaults.** In a [30-run evaluation](docs/p5.md), a smaller model found a serious issue it had missed, and also raised a false alarm. The new evidence and reasoning options remain opt-in. [Try a controlled comparison](OPERATIONS.md#p5).
+**0.5.0 keeps the usual review defaults.** In the cinema case from our [30-run evaluation](docs/p5.md), a smaller model spotted a serious issue with both methods. Only the new report retained it after citation checks. That report also included a false alarm. The new evidence and reasoning options remain opt-in. [Try a controlled comparison](OPERATIONS.md#p5).
 
 ## Scope of 0.5.0
 
