@@ -148,10 +148,11 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
   }
 
   const errors: string[] = []
-  function items<T>(field: string, parse: (item: unknown, index: number) => T): T[] {
-    const entries = answer[field]
+  function items<T>(field: string, parse: (item: unknown, index: number) => T,
+      source=answer, issues=errors): T[] {
+    const entries = source[field]
     if (!Array.isArray(entries)) {
-      errors.push(field + ': expected array')
+      issues.push(field + ': expected array')
       return []
     }
     const valid: T[] = []
@@ -159,7 +160,7 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
       try {
         valid.push(parse(item, index))
       } catch (error) {
-        errors.push(`${field}[${index}]: ${error instanceof Error ? error.message : 'invalid item'}`)
+        issues.push(`${field}[${index}]: ${error instanceof Error ? error.message : 'invalid item'}`)
       }
     })
     return valid
@@ -213,13 +214,21 @@ function check({ evidence, read }: Context, mode: Mode, answer: Record<string, u
   const expected = evidence.scopeInput.goals
   const seenGoals = new Set<number>()
   const observations = expected ? items('goals',item=>{
-    const {goal,observation,refs,unknown} = object(item)
+    const fields = object(item)
+    const {goal} = fields
     if (typeof goal!=='number' || !Number.isSafeInteger(goal) || goal<1 || goal>expected.length || seenGoals.has(goal))
       throw new Error('unknown or repeated goal')
     seenGoals.add(goal)
-    const checked = inspect(refs)
-    if (checked.invalid.length) errors.push('goal '+goal+': '+checked.invalid.join(', '))
-    return {goal,observation:string(observation),...checked,unknown:list(unknown).map(string)}
+    // Goal observations are independent evidence. A malformed field must
+    // leave other data available without upgrading the goal to cited.
+    const invalid:string[] = []
+    const refs = items('refs',citation,fields,invalid)
+    const unknown = items('unknown',string,fields,invalid)
+    let observation
+    try { observation = string(fields.observation) }
+    catch { invalid.push('observation: expected nonempty text') }
+    if (invalid.length) errors.push('goal '+goal+': '+invalid.join(', '))
+    return {goal,observation,refs,unknown,invalid}
   }) : []
   const goals = expected?.map((target,i)=>{
     const value = observations.find(entry=>entry.goal===i+1)
