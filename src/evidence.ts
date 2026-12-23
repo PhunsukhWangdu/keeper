@@ -20,7 +20,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { method?:'context'|'edits'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { method?:'context'|'edits'|'numbered'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
@@ -133,7 +133,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related: related.slice(0, 12), gaps: [...gaps],
-    extra: scope.method ? extend({changes,related:related.slice(0,12)},hints) : undefined,
+    extra: scope.method ? extend({changes,related:related.slice(0,12)},hints,scope.method==='numbered') : undefined,
     scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.

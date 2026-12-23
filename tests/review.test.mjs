@@ -1045,3 +1045,20 @@ test('adjudication separates changing assistance from changing model or goal', t
   assert.equal(record({...facts,baseline:candidate,candidate:other,before:{}},'models').status,0)
   assert.equal(JSON.parse(cli(repo,['rsi','log']).stdout).events.length,2)
 })
+
+test('numbered evidence labels the same exact lines without accepting line prefixes in quotes', t=>{
+  const {repo,write,commit}=project(t)
+  const shared=Array.from({length:80},(_,i)=>'record_'+i+' = "unchanged repeated payload"')
+  write('payload.py',['first = 1',...shared,'last = 1'].join('\n'))
+  const base=commit()
+  write('payload.py',['first = 2',...shared,'last = 2'].join('\n'))
+  const head=commit()
+  const args=['--method','numbered']
+  const text=run(repo,base,head,'--format','prompt',...args)
+  assert.match(text,/82 last = 2/)
+  assert.ok(Buffer.byteLength(text)<=Buffer.byteLength(run(repo,base,head,'--format','prompt')))
+  const quote=raw=>respond(repo,base,head,'eval',{findings:[{decision:'a',impact:'b',scenario:'c',
+    refs:[{side:'after',path:'payload.py',line:82,quote:raw}]}],limitations:[]},...args)
+  assert.equal(quote('last = 2').findings.length,1)
+  assert.equal(quote('82 last = 2').findings.length,0)
+})

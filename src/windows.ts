@@ -15,7 +15,9 @@ const size = (data:unknown) => Buffer.byteLength(JSON.stringify(data))
 
 // Share only exact whole lines. A clipped last line may be a prefix, so keep
 // it on its own side. Each block names the starting line on every visible side.
-function blocks(versions:Window[]) {
+type Block = {before?:number; after?:number; text:string; path?:string}
+
+function blocks(versions:Window[]):Block[] {
   const plain = versions.map(v=>({[v.side]:v.start,text:v.text}))
   if (versions.length!==2) return plain
   const [a,b] = versions
@@ -59,12 +61,20 @@ function blocks(versions:Window[]) {
 
 function block({side,path,start,text}:Window) { return {path,[side]:start,text} }
 
-export function compact({changes,related,extra}:Packet) {
+function numbered({before,after,path,text}:Block) {
+  const key = before && after ? 'before/after' : before ? 'before' : 'after'
+  const starts = [before,after].filter((v): v is number=>v!==undefined)
+  return {path,[key]:text.split('\n').map((r,i)=>starts.map(n=>n+i).join('/')+' '+r).join('\n')}
+}
+
+export function compact({changes,related,extra}:Packet, labels=false) {
+  const render = (b:Block)=>labels ? numbered(b) : b
   return {
-    changes:changes.map(({path,kind,modes,versions})=>({path,kind,modes,blocks:blocks(versions)})),
-    related:related.map(({via,match,excerpt})=>({via,match,excerpt:block(excerpt)})),
-    extra:extra?.map(block),
-    lines:'块中 before、after 数字各为该侧起始行。两者都有则原文相同。',
+    changes:changes.map(({path,kind,modes,versions})=>({path,kind,modes,blocks:blocks(versions).map(render)})),
+    related:related.map(({via,match,excerpt})=>({via,match,excerpt:render(block(excerpt))})),
+    extra:extra?.map(v=>render(block(v))),
+    lines:labels ? '每行开头是行号，before/after 列出两侧行号。quote 只复制行号后的原文。'
+      : '块中 before、after 数字各为该侧起始行。两者都有则原文相同。',
   }
 }
 
@@ -85,10 +95,10 @@ export type Hints = Iterable<{source:Source; line:number}>
 
 // Spend only saved bytes. Interleave files so one large edit cannot consume
 // all the evidence budget before another file gets its first opportunity.
-export function extend(packet:Packet, hints:Hints[]) {
+export function extend(packet:Packet, hints:Hints[], labels=false) {
   const {changes,related} = packet
   const extra:Window[] = []
-  let remaining = size({changes,related}) - size(compact({changes,related,extra}))
+  let remaining = size({changes,related}) - size(compact({changes,related,extra},labels))
   if (remaining<0) return
   const covered = new Map<string,Set<number>>()
   function rows(side:Side,path:string) {
@@ -120,7 +130,8 @@ export function extend(packet:Packet, hints:Hints[]) {
     streams = streams.filter(stream=>{
       const next = stream.next()
       if (next.done) return false
-      const cost = size(block(next.value)) + Number(extra.length>0)
+      const snippet = block(next.value)
+      const cost = size(labels ? numbered(snippet) : snippet) + Number(extra.length>0)
       if (cost<=remaining) { remaining-=cost; extra.push(next.value) }
       return true
     })
