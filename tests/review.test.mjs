@@ -1144,3 +1144,30 @@ test('switching locator preserves the verified finding, while the evidence scope
   assert.equal(daily.findings.length,1)
   assert.deepEqual(daily.findings[0].refs.map(r=>[r.line,r.source]),[[80,'repository']])
 })
+
+test('a transferable interruption check follows a second file without expanding ordinary eval', t=>{
+  const {repo,write,commit}=project(t)
+  write('api.py','def entry(x):\n    return forward(x)')
+  write('relay.py','def forward(x):\n    return persist(x)')
+  write('disk.py','def persist(x):\n    return x + 2')
+  mkdirSync(join(repo,'vendor'))
+  write('vendor/unrelated.py','def persist(x):\n    return 99')
+  const base=commit()
+  write('api.py','def entry(x):\n    return forward(x + 1)')
+  const head=commit()
+  const opts=['--lesson','lifecycle:interrupt:trace']
+  const ref={side:'after',path:'disk.py',line:2,quote:'return x + 2'}
+  const answer={findings:[{decision:'unexpected total',scenario:'entry(1)',impact:'4',refs:[ref]}],limitations:[]}
+  assert.equal(respond(repo,base,head,'eval',answer).findings.length,0)
+  const report=respond(repo,base,head,'eval',answer,...opts)
+  assert.equal(report.findings[0].refs[0].source,'packet')
+  assert.deepEqual(report.evidence.related.map(r=>[r.via.path,r.excerpt.path]),[['api.py','relay.py'],['relay.py','disk.py']])
+  const prompt=cli(repo,['replay',report.id]).stdout
+  assert.match(prompt,/中断/)
+  assert.doesNotMatch(prompt,/return 99/)
+  const coverage=JSON.parse(cli(repo,['rsi','coverage',report.id]).stdout)
+  assert.ok(coverage.gained.some(p=>p.path==='disk.py' && p.line===2))
+  assert.deepEqual(coverage.lost,[])
+  const disabled=respond(repo,base,head,'eval',answer,...opts,'--disable','lifecycle')
+  assert.equal(disabled.findings.length,0)
+})

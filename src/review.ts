@@ -22,6 +22,7 @@ export function currentFormat(citation:string='line'):Format {
 }
 const formats:Format[] = [
   currentFormat(), currentFormat('quote'),
+  {...currentFormat('line'),version:'0.6.0'}, {...currentFormat('quote'),version:'0.6.0'},
   {version:'0.5.0', fileDetails:true, includeStrategy:false, citation:'line'},
   {version:'0.4.1', fileDetails:true, includeStrategy:false, citation:'line'},
   {version:'0.4.0', fileDetails:false, includeStrategy:false, citation:'line'},
@@ -38,6 +39,7 @@ function prompt(evidence: Evidence, mode: Mode, id: string, format:Format) {
   if (!format.includeStrategy) delete fixed.strategy
   if (mode==='eval') packet.scopeInput = fixed
   else if (!format.includeStrategy) packet.scopeInput = {...fixed,task,history}
+  delete packet.scopeInput.lesson
   delete packet.scopeInput.method
   delete packet.scopeInput.follow
   const material = evidence.extra ? {...packet,...compact(evidence,evidence.scopeInput.method==='numbered')} : packet
@@ -282,13 +284,14 @@ export function coverage(repo:string, request:Request, local?:Local) {
   const {evidence,format,read} = restore(repo,request,local)
   if (!format.fileDetails) throw new Error('Use a current review for coverage')
   const {range,scopeInput,contract} = evidence
-  const baseline = scopeInput.method ? {...evidence,extra:undefined,scopeInput:{...scopeInput,method:undefined}} : evidence
-  const candidate = scopeInput.method ? evidence : collect(repo,range.base,range.after,contract?.path,
+  const baseline = scopeInput.lesson ? collect(repo,range.base,range.after,contract?.path,
+    {...scopeInput,lesson:undefined},local).evidence : scopeInput.method ? {...evidence,extra:undefined,scopeInput:{...scopeInput,method:undefined}} : evidence
+  const candidate = scopeInput.lesson || scopeInput.method ? evidence : collect(repo,range.base,range.after,contract?.path,
     {...scopeInput,method:'context'},local).evidence
   const {index} = citations(read)
   const a = index(windows(baseline)).positions(), b = index(windows(candidate)).positions()
   const bytes = (packet:Evidence)=>Buffer.byteLength(prompt(packet,request.mode,request.id,format))
-  return {method:candidate.scopeInput.method, compacted:!!candidate.extra,
+  return {lesson:scopeInput.lesson,method:candidate.scopeInput.method, compacted:!!candidate.extra,
     baselineBytes:bytes(baseline),candidateBytes:bytes(candidate),
     gained:[...b].filter(([key])=>!a.has(key)).map(([,p])=>p),
     lost:[...a].filter(([key])=>!b.has(key)).map(([,p])=>p)}
@@ -298,11 +301,14 @@ export function coverage(repo:string, request:Request, local?:Local) {
 // Recompute from the authenticated snapshot, never trust a host-supplied hash.
 export function specimen(repo:string, request:Request, local?:Local) {
   const {evidence,format} = restore(repo,request,local)
-  const {method,follow,...scopeInput} = evidence.scopeInput
-  const control = {...evidence,scopeInput,extra:undefined}
+  const {method,follow,lesson,...scopeInput} = evidence.scopeInput
+  // A lesson can change both checks and retrieved files. Compare the same
+  // input with those derived fields rebuilt, never ignore the task or contract.
+  const control = lesson ? collect(repo,evidence.range.base,evidence.range.after,
+    evidence.contract?.path,scopeInput,local).evidence : {...evidence,scopeInput,extra:undefined}
   return {
     fixed:JSON.stringify([format.version,control]), changes:evidence.changes,
-    settings:{citation:format.citation,method:method ?? 'default',compacted:!!evidence.extra,follow:!!follow},
+    settings:{lesson,citation:format.citation,method:method ?? 'default',compacted:!!evidence.extra,follow:!!follow},
     bytes:Buffer.byteLength(prompt(evidence,request.mode,request.id,format)),
   }
 }

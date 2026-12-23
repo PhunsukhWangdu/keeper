@@ -4,7 +4,7 @@ import { snapshots, type Source } from './snapshots.js'
 import { snapshotId, type Local } from './local.js'
 import type { Index } from './indexing.js'
 import type { audit } from './tasks.js'
-import { checks, signals, type Change } from './checks.js'
+import { checks, lesson, signals, type Change } from './checks.js'
 import { repository } from './git.js'
 import { language, sites, type Site } from './symbols.js'
 
@@ -20,10 +20,12 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { method?:'context'|'edits'|'numbered'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { lesson?:string; method?:'context'|'edits'|'numbered'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
+  const focus = scope.lesson===undefined ? undefined : lesson(scope.lesson)
+  const followLinks = focus?.trace && !scope.disabled?.includes(focus.check)
   const git = repository(cwd)
   const range = local ? { base: local.base, before: local.base, after: snapshotId(local) } : scope.task && base === 'empty'
     ? {base, before:base, after:git.baseline(head)} : git.range(base, head)
@@ -96,45 +98,71 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     changes.push({path,kind,versions,modes})
   }
 
-  const names = [...new Set([...seeds.values()].map(p => p.name))]
-  if (names.length > 64) gaps.add('Symbol search limited to 64 names')
-  const candidates = git.search(local ? range.before : range.after, names.slice(0, 64))
-    .filter(path => !changed.has(path) && language(path) && !excluded(path))
-  const trace = candidates.map((path, i) => ({ path, state: i < 48 ? 'skipped' : 'hit' }))
-  const related = []
-  if (candidates.length > 48) gaps.add('Only the first 48 matching source files parsed')
-  for (const row of trace.slice(0, 48)) {
-    const { path } = row
-    const source = read('after', path)
-    if (!source) continue
-    row.state = 'read'
-    const points = parseSites(source).sort((a, b) => Number(!!a.importOnly) - Number(!!b.importOnly))
-    for (const point of points) {
-      const opposite = point.role === 'definition' ? 'use' : 'definition'
-      const via = seeds.get(opposite + ':' + point.name)
-      if (!via) continue
-      const snippet = excerpt(source, point.line - 2, 15)
-      if (snippet.end < point.line || !snippet.text.split('\n')[point.line - snippet.start]?.includes(point.name)) {
-        gaps.add(`${path}: match beyond excerpt`)
-        continue
+  // The second pass has its own allowance. It cannot evict an original
+  // excerpt, even when the source file contains many unrelated symbols.
+  const trace: {path:string;state:string}[] = []
+  const related: {via:Point;match:Site;excerpt:ReturnType<typeof excerpt>}[] = []
+  const next = new Map<string,Point>()
+  function search(frontier:Map<string,Point>, second:boolean) {
+    const names = [...new Set([...frontier.values()].map(p=>p.name))]
+    const [symbols, files, limit] = second ? [24,16,4] : [64,48,12]
+    const prefix = second ? 'Second hop: ' : ''
+    if (names.length>symbols) gaps.add(prefix+'Symbol search limited to '+symbols+' names')
+    const shown = new Set(related.map(r=>r.excerpt.path))
+    const candidates = git.search(local ? range.before : range.after,names.slice(0,symbols))
+      .filter(path=>!changed.has(path) && !shown.has(path) && language(path) && !excluded(path))
+    if (candidates.length>files) gaps.add(prefix+'Only the first '+files+' matching source files parsed')
+    let matches = 0
+    for (const [i,path] of candidates.entries()) {
+      const row = {path,state:i<files ? 'skipped' : 'hit'}
+      trace.push(row)
+      if (i>=files) continue
+      const source = read('after',path)
+      if (!source) continue
+      row.state='read'
+      const points = parseSites(source).sort((a,b)=>Number(!!a.importOnly)-Number(!!b.importOnly))
+      function opposite(p:Site) {
+        return frontier.get((p.role==='definition'?'use:':'definition:')+p.name)
       }
-      row.state = related.length < 12 ? 'packet' : 'clipped'
-      related.push({ via, match: point, excerpt: snippet })
-      if (scope.method==='context' && row.state==='packet' && snippet.clipped) {
-        const matches = points.filter(p=>!p.importOnly && seeds.has((p.role==='definition'?'use:':'definition:')+p.name))
-        hints.push(matches.map(p=>({source,line:p.line})))
+      for (const point of points) {
+        const via = opposite(point)
+        if (!via) continue
+        const snippet = excerpt(source,point.line-2,15)
+        const lines = snippet.text.split('\n')
+        const visible = (p:Site)=>lines[p.line-snippet.start]?.includes(p.name)
+        if (!visible(point)) {
+          gaps.add(path+': match beyond excerpt')
+          continue
+        }
+        row.state = ++matches<=limit ? 'packet' : 'clipped'
+        if (row.state==='clipped') break
+        related.push({via,match:point,excerpt:snippet})
+        if (!second && scope.method==='context' && snippet.clipped) {
+          hints.push(points.filter(p=>!p.importOnly && opposite(p)).map(p=>({source,line:p.line})))
+        }
+        if (!second && followLinks) {
+          for (const p of points) {
+            if (p.importOnly || !visible(p)) continue
+            if (p.name.length>128) { gaps.add('Skipped symbol longer than 128 characters'); continue }
+            const key = p.role+':'+p.name
+            if (!next.has(key)) next.set(key,{side:source.side,path,...p})
+          }
+        }
+        break
       }
-      break
     }
+    if (matches>limit) gaps.add(prefix+'Only the first '+limit+' related files shown')
   }
-  if (related.length > 12) gaps.add('Only the first 12 related files shown')
+  search(seeds,false)
+  const extra = scope.method ? extend({changes,related},hints,scope.method==='numbered') : undefined
+  if (next.size) search(next,true)
   const evidence = {
-    scopeInput: scope, checks: checks(signals(changes), scope.disabled ?? [], scope.strategy),
+    scopeInput: scope, checks: checks(signals(changes), scope.disabled ?? [], scope.strategy, focus),
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
-    trace, related: related.slice(0, 12), gaps: [...gaps],
-    extra: scope.method ? extend({changes,related:related.slice(0,12)},hints,scope.method==='numbered') : undefined,
-    scope: 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
+    trace, related, gaps: [...gaps],
+    extra,
+    scope: followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.
   return { evidence, read }

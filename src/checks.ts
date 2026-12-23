@@ -11,7 +11,7 @@ export type Change = { check: string; action:'extend'|'replace'; term: string }
 export function signals(changes: {path:string; versions:{text:string}[]}[]) {
   return changes.flatMap(c => [c.path, ...c.versions.map(v => v.text)]).join('\n')
 }
-export function checks(text: string, disabled: string[], strategy: Change[] = []) {
+export function checks(text: string, disabled: string[], strategy: Change[] = [], focus?:ReturnType<typeof lesson>) {
   for (const name of disabled) if (!Object.hasOwn(methods, name)) throw new Error('Unknown check: ' + name)
   return Object.entries(methods).map(([name, [pattern, method]]) => {
     let hit = new RegExp(pattern,'i').exec(text)?.[0]
@@ -20,7 +20,25 @@ export function checks(text: string, disabled: string[], strategy: Change[] = []
       const match = text.toLowerCase().includes(change.term.toLowerCase()) ? change.term : undefined
       hit = change.action === 'replace' ? match : hit ?? match
     }
+    if (focus?.check===name && !disabled.includes(name))
+      return {name,state:'requested',reason:'lesson',method:method+' '+focus.method+' 给出支持和可能推翻判断的证据，缺口写入 limitations。'}
     if (disabled.includes(name) || !hit) return { name, state:'skipped', reason: disabled.includes(name) ? 'disabled' : 'no signal' }
     return { name, state:'requested', reason: pattern === '.' ? 'baseline' : hit, method }
   })
+}
+
+// Only names of reusable operations cross projects. No incident text is
+// interpolated into a different review, even when the host supplies the ID.
+const comparisons = {
+  interrupt:'固定同一对象，在关键事实发生前、发生后但流程尚未完成时分别中断。沿写入、恢复、下次读取追到用户结果。区分尚未发生与已经生效，核对允许撤销或重放的反例。',
+  boundary:'固定其余输入，只改变一个决定结果的条件。比较边界两侧及恰好相等时各入口最终读回的结果。核对是否有不同职责或合法例外。',
+}
+
+export function lesson(value:string) {
+  if (typeof value!=='string') throw new Error('Expected lesson name')
+  const [check,comparison,step,...rest] = value.split(':')
+  if (!Object.hasOwn(methods,check) || !Object.hasOwn(comparisons,comparison) ||
+      (step!==undefined && step!=='trace') || rest.length)
+    throw new Error('Expected CHECK:interrupt|boundary[:trace]')
+  return {check,trace:step==='trace',method:comparisons[comparison as keyof typeof comparisons]}
 }
