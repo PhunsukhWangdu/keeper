@@ -94,3 +94,31 @@ k rsi log
 ```
 
 运行日志不认证操作者身份。宿主保管评测库与封存材料，候选只能提出文字条件，不能获准调用 judge、select、rollback 或改写本轮判据。不要在公开项目包含私有反馈。工具不训练模型，不自动变更业务项目、自动加门禁或自动切换供应商。
+
+<a id="p5"></a>
+
+## P5 · 检验一次审查改进
+
+日常只想知道一个要求是否漏查，可以在原命令加 `--goal '拒绝移动时原预约必须保留'`。读报告时先看有无明确证据及未验证项，再读发现。Keeper 只核对原文。目标写进模型输入，独立评测时不要把预期答案写成提示。
+
+### 同一模型，换审查方法
+
+从真实漏报的 `rsi diagnose RUN` 找到假设，把原事故留作开发回归。委托独立复核者先冻结未见输入、行为判据、合理反例、严重程度和预算。下面的[公开样例](docs/p5.md)只用于练习。设置好前文的 k、project，选择同一对提交和共同契约。
+
+```bash
+common=(--base 'HEAD^' --head HEAD --contract GUIDE.md --mode eval --format prompt)
+k review "${common[@]}"
+k review "${common[@]}" --method context
+k review "${common[@]}" --follow
+k review "${common[@]}" --method context --follow
+```
+
+每次只给一个全新、隔离的审查会话一份完整输出。固定宿主、模型、推理档位和预算。禁止额外取证和查看其他回答。保留原答及核验错误。按请求号分别执行 `k answer RUN --model NAME < answer.json`。可用 `k rsi coverage RUN` 检查取证位置和提示字节，费用及推理量另计。用 `--method edits` 去掉额外同名线索，或用 `--method numbered` 给代码标行号。对照时也要试去掉辅助。
+
+由独立复核者复现实例，按上一节的 labels.json 格式交给 `k rsi methods < labels.json`。两份回答须来自同一模型和相同输入，只有方法可以变。原始提示没有实际变化时拒绝比较。检查结果里的 gained、lost、severe、newFalse 和 uncertain。有效引用不保证结论成立。未绑定的原答无法登记，另计失败，不可静默重试后只报最好一次。
+
+### 同一份材料，换模型
+
+用 `k replay RUN` 给另一个隔离会话完全相同的输入，按新编号回传，记录不同模型名。独立裁决后用 `k rsi models < labels.json`。方法和模型同时变化时分两步做。两类比较都只记账，不会更新默认规则。省略方法参数即可回到原做法，旧记录仍在。
+
+**升级注意。** 0.5.0 将两类对照都记作 models，axis 区分 methods 和 models，使 0.4.1 也能识别已用材料。早期开发版 8b27e7c 至 dfe9b1d 曾写入独立的 methods 类型，旧客户端无法识别这些行。有过这类试验的项目请用新版查看日志并核对旧选择，不要混用旧客户端做选版。升级不会修改旧行或自动撤销旧选择。

@@ -74,7 +74,13 @@ Keeper collects evidence locally without a separate model API. Check what your A
 
 Run `rsi diagnose RUN` to see which cited lines were in the original packet and which needed follow-up. [Reading the evidence baseline](REFERENCE.md#p50--复盘引用).
 
-## Scope of 0.4.1
+## What did the review miss?
+
+Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with zero findings, the report separates cited observations from unanswered questions. Repeat the flag for other goals.
+
+**0.5.0 keeps the usual review defaults.** In a [30-run evaluation](docs/p5.md), a smaller model found a serious issue it had missed, and also raised a false alarm. The new evidence and reasoning options remain opt-in. [Try a controlled comparison](OPERATIONS.md#p5).
+
+## Scope of 0.5.0
 
 Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 
