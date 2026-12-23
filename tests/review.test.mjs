@@ -920,6 +920,11 @@ test('RSI separates missing excerpts from missing files and preserves conflictin
   write('api.ts','removed')
   commit()
   const result = JSON.parse(cli(repo,['rsi','diagnose',answer.id]).stdout)
+  assert.deepEqual(result.cited.map(c=>[c.finding,c.side,c.line,c.stage]),[
+    ['F1','after',1,'packet'], ['F1','before',121,'changedExcerpt'],
+    ['F1','before',121,'changedExcerpt'], ['F2','after',1,'untracked'],
+    ['F2','before',121,'changedExcerpt'],
+  ])
   assert.equal(result.baseline.citations,5)
   assert.equal(result.baseline.locations,3)
   assert.equal(result.baseline.byStage.packet,1)

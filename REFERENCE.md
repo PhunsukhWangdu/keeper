@@ -6,7 +6,7 @@
 
 `rsi diagnose RUN` 在原有诊断中返回 `baseline`。仅读取本项目已存记录，无需重新访问历史提交。待答为 null。已答的 citations 统计保留发现的引用次数，locations 在整份报告内按侧别、路径、行号去重，findings 内也按每条发现分别去重。同一位置可被多个发现使用。feedback 保留逐条标签，missedReports 和 damagedFeedback 分别统计补报及损坏的记录条数。不同意见由复核者裁决。
 
-byStage 只列非零项。packet 表示原材料能直接核对。changedExcerpt、contractExcerpt、relatedExcerpt 表示对应侧文件已有片段，但该引用超出片段。otherSide 表示只展示了另一侧。对目标侧，searchOnly 对应检索命中，readOnly 对应已读取但未选出片段，relatedOmitted 对应关联展示截断，skipped 对应未读到正文。untracked 表示这侧的材料清单没有足够信息归因。被过滤的引用仍单列在 filtered。补查次数不等于漏报数，也不作为评分或选版条件。
+cited 保留原引用顺序及重复项。每条记录给出发现编号 finding、侧别 side、路径 path、行号 line、原始来源 source 和取证阶段 stage，可逐条追溯汇总差异。byStage 只列非零项。packet 表示原材料能直接核对。changedExcerpt、contractExcerpt、relatedExcerpt 表示对应侧文件已有片段，但该引用超出片段。otherSide 表示只展示了另一侧。对目标侧，searchOnly 对应检索命中，readOnly 对应已读取但未选出片段，relatedOmitted 对应关联展示截断，skipped 对应未读到正文。untracked 表示这侧的材料清单没有足够信息归因。被过滤的引用仍单列在 filtered。补查次数不等于漏报数，也不作为评分或选版条件。
 
 ## P1 · 本地开发
 

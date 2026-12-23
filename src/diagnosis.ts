@@ -4,8 +4,8 @@ type Citation = NonNullable<Run['result']>['findings'][number]['refs'][number]
 
 // Only attribute observable packet boundaries. A grep hit isn't proof of a
 // relationship, and a quoted line outside a snippet isn't a missed finding.
-export function baseline({request, result, feedback}: Run & { feedback: FeedbackRow[] }) {
-  if (!result) return null
+export function citationDiagnostics({request, result, feedback}: Run & { feedback: FeedbackRow[] }) {
+  if (!result) return {baseline:null}
   const {contract, changes, related, trace} = request.evidence
   const stages = new Map(trace.map(row => [row.path, row.state]))
   const shown = [contract, ...changes.flatMap(c => c.versions), ...related.map(r => r.excerpt)]
@@ -41,7 +41,7 @@ export function baseline({request, result, feedback}: Run & { feedback: Feedback
     }
   }
   const all = counts()
-  let missedReports = 0, damagedFeedback = 0, citations = 0
+  let missedReports = 0, damagedFeedback = 0
   const labels = new Map<string,string[]>()
   for (const row of feedback) {
     if ('state' in row) damagedFeedback++
@@ -52,16 +52,20 @@ export function baseline({request, result, feedback}: Run & { feedback: Feedback
       labels.set(row.finding,entries)
     }
   }
+  const cited: (Pick<Citation,'side'|'path'|'line'|'source'> & {finding:string; stage:ReturnType<typeof stage>})[] = []
   const findings = result.findings.map(({id,refs})=>{
     const local = counts()
     for (const ref of refs) {
       const key = JSON.stringify([ref.side,ref.path,ref.line])
       const label = stage(ref)
+      const {side,path,line,source} = ref
+      cited.push({finding:id,side,path,line,source,stage:label})
       local.add(key,label)
       all.add(key,label)
     }
-    citations += refs.length
     return {id,feedback:labels.get(id) ?? [],locations:local.locations,byStage:local.byStage}
   })
-  return {citations,locations:all.locations,byStage:all.byStage,findings,missedReports,damagedFeedback}
+  return {cited, baseline:{
+    citations:cited.length, locations:all.locations, byStage:all.byStage, findings, missedReports, damagedFeedback,
+  }}
 }
