@@ -1,3 +1,4 @@
+import type { derive } from './lessons.js'
 import type { Change } from './checks.js'
 import type { score, Comparison } from './scoring.js'
 import type { compareReports } from './models.js'
@@ -17,6 +18,7 @@ export type Event = { id:string; time:string } & (
   {kind:'select'|'rollback'; note:string} |
   // Both comparisons expose development material. Keep the original event
   // discriminator so 0.4.1 also honors this reservation on downgrade.
+  {kind:'models'; axis:'lesson'; key:string; result:ReturnType<typeof derive>['result']} |
   {kind:'models'|'methods'; axis?:'models'|'methods'; key?:string; result:ReturnType<typeof compareReports>['result']}
 )
 
@@ -86,7 +88,7 @@ export function ledger(events:Event[], recover:(run:string)=>string) {
     switch (event.kind) {
       case 'methods':
       case 'models':
-        claim(event.key ?? historicalKey(event.result.before.id),'dev',id)
+        claim(event.axis==='lesson' ? event.key : event.key ?? historicalKey(event.result.before.id),'dev',id)
         break
       case 'shadow':
         claim(event.key ?? historicalKey(event.run),'dev',id)

@@ -1171,3 +1171,56 @@ test('a transferable interruption check follows a second file without expanding 
   const disabled=respond(repo,base,head,'eval',answer,...opts,'--disable','lifecycle')
   assert.equal(disabled.findings.length,0)
 })
+
+test('a missed observation transfers a procedure, never its source text or evaluation credit', t=>{
+  const source=project(t)
+  source.write('private.js','export function send() { return stage() }')
+  source.write('local.js','export function stage() { return deposit() }')
+  source.write('vault.js','export function deposit() { return 38 }')
+  const from=source.commit()
+  source.write('private.js','export function send() { stage(); return stage() }')
+  const to=source.commit()
+  const input={findings:[],limitations:[]}
+  const {id}=respond(source.repo,from,to,'eval',input)
+  const ref={side:'after',path:'vault.js',quote:'export function deposit() { return 38 }'}
+  const incident={feedback:1,check:'lifecycle',comparison:'interrupt',basis:'private reproduction',
+    exception:'private exception',refs:[ref]}
+  const learn=data=>cli(source.repo,['rsi','learn',id],data)
+  assert.equal(learn(incident).status,1)
+  assert.equal(cli(source.repo,['feedback',id,'missed','--note','private note']).status,0)
+  assert.equal(learn({...incident,refs:[{...ref,line:2}]}).status,1)
+  assert.equal(learn({...incident,comparison:'interrupt:trace'}).status,1)
+  const recipe=JSON.parse(learn(incident).stdout)
+  assert.deepEqual(recipe,{lesson:'lifecycle:interrupt:trace'})
+  const local=JSON.parse(cli(source.repo,['rsi','log']).stdout)
+  assert.equal(local.events.length,1)
+  const receipt=local.events[0].result
+  assert.equal(receipt.source,id)
+  assert.equal(receipt.evidence[0].original,false)
+  assert.equal(receipt.evidence[0].candidate,true)
+  assert.deepEqual(JSON.parse(cli(source.repo,['report',id]).stdout).findings,[])
+  const direct=learn({...incident,refs:[{side:'after',path:'private.js',quote:'export function send() { stage(); return stage() }'}]})
+  assert.deepEqual(JSON.parse(direct.stdout),{lesson:'lifecycle:interrupt'})
+
+  const target=project(t)
+  target.write('flow.py','def tick(): return start()')
+  target.write('step.py','def start(): return finalize()')
+  target.write('ink.py','def finalize(): return 7')
+  const base=target.commit()
+  target.write('flow.py','def tick(): return start() + 1')
+  const head=target.commit()
+  function evaluate(...options) {
+    const text=run(target.repo,base,head,'--format','prompt',...options)
+    assert.doesNotMatch(text,/private|deposit|vault/)
+    const request=requestId(text)
+    assert.equal(cli(target.repo,['answer',request,'--model','test'],{...input,requestId:request}).status,0)
+    return request
+  }
+  const baseline=evaluate(), candidate=evaluate('--lesson',recipe.lesson)
+  const paired=cli(target.repo,['rsi','methods'],{baseline,candidate,required:['unseen'],serious:[],before:{},after:{}})
+  assert.equal(paired.status,0,paired.stderr)
+  const result=JSON.parse(paired.stdout).result
+  assert.equal(result.after.settings.lesson,recipe.lesson)
+  assert.equal(result.metrics.improved,false)
+  assert.equal(cli(target.repo,['rsi','learn',id],incident).status,1)
+})

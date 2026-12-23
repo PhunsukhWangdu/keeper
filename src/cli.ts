@@ -19,6 +19,7 @@ const usage = `keeper <command> [--repo DIR]
   probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
   observations RUN
   rsi diagnose RUN | rsi coverage RUN | rsi log
+  rsi learn RUN < incident.json
   rsi freeze|models|methods < judge.json
   rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample

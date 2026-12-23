@@ -5,6 +5,7 @@ import { checks, signals, type Change } from './checks.js'
 import { score } from './scoring.js'
 import { ledger, type Event, type Label, type Split } from './ledger.js'
 import { citationDiagnostics } from './diagnosis.js'
+import { derive } from './lessons.js'
 import { compareReports } from './models.js'
 
 type Store = ReturnType<typeof openStore>
@@ -57,7 +58,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
   const log = store.experiments()
   const events:Event[] = log.events
   const time = new Date().toISOString()
-  const id = handle ?? randomUUID()
+  const id = action==='learn' ? randomUUID() : handle ?? randomUUID()
   const parent = active(events)
   function evidenceFor(run:string, mode?:'daily'|'eval') {
     const {request} = store.load(run)
@@ -91,6 +92,14 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     log.append(event)
     if (event.kind === 'freeze') return {id,check:event.round.check,version,parent}
     return event
+  }
+  if (action === 'learn') {
+    const run = store.withFeedback(store.load(handle!))
+    const {changes,result} = derive(repo,run,store.snapshot(run.request),data)
+    const key = fingerprint(signals(changes))
+    record({id,time,kind:'models',axis:'lesson',key,result})
+    // The receipt is local. Only a closed set of operations can travel.
+    return {lesson:result.lesson}
   }
   if (action === 'models' || action === 'methods') {
     const {changes,result} = compareReports(store,repo,action,data)
