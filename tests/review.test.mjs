@@ -966,3 +966,17 @@ test('the same input budget can expose distant edits without dropping either ori
   assert.deepEqual(diff.lost,[])
   assert.ok(diff.gained.some(p=>p.side==='after' && p.line===98))
 })
+
+test('follow changes the reasoning instruction alone and can be removed on the same snapshot', t => {
+  const {repo,write,commit}=project(t)
+  write('jobs.py','def retry(task): return False')
+  const base=commit()
+  write('jobs.py','def retry(task): return True')
+  const head=commit()
+  const prompt=(...args)=>run(repo,base,head,'--format','prompt',...args)
+  const a=prompt(), b=prompt('--follow')
+  assert.equal(a.split('\n\n').at(-1),b.split('\n\n').at(-1))
+  assert.ok(Buffer.byteLength(b)<=Buffer.byteLength(a))
+  assert.notEqual(a.replace(requestId(a),''),b.replace(requestId(b),''))
+  assert.equal(prompt().replace(/"requestId":"[^"]+"/,'"requestId":"'+requestId(a)+'"'),a)
+})
