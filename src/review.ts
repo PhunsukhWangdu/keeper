@@ -16,12 +16,12 @@ export const version: string = JSON.parse(readFileSync(new URL('../package.json'
 // Two historical prompt shapes shared the same package version.
 // Reconstruct only a shape that matches both the manifest and the full digest.
 type Format = {version:string; fileDetails:boolean; includeStrategy:boolean; citation:CitationMode}
-export function currentFormat(citation:string='quote'):Format {
+export function currentFormat(citation:string='line'):Format {
   if (citation!=='line' && citation!=='quote') throw new Error('Expected --citation quote or line')
   return {version,fileDetails:true,includeStrategy:false,citation}
 }
 const formats:Format[] = [
-  currentFormat(), currentFormat('line'),
+  currentFormat(), currentFormat('quote'),
   {version:'0.5.0', fileDetails:true, includeStrategy:false, citation:'line'},
   {version:'0.4.1', fileDetails:true, includeStrategy:false, citation:'line'},
   {version:'0.4.0', fileDetails:false, includeStrategy:false, citation:'line'},

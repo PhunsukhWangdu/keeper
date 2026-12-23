@@ -1081,7 +1081,7 @@ test('resolve quotations to exact snapshot locations and reject ambiguous or con
   const answer={findings:[decision([rule,target])],limitations:[],
     goals:[{goal:1,observation:'move',refs:[target],unknown:[]}]}
   const opts=['--contract','terms.md','--goal','retain state']
-  const ok=respond(repo,base,head,'eval',answer,...opts)
+  const ok=respond(repo,base,head,'eval',answer,...opts,'--citation','quote')
   assert.equal(ok.status,'reviewed')
   assert.equal(ok.findings[0].verdict,'risk')
   assert.deepEqual(ok.findings[0].refs.map(r=>[r.line,r.snapshot]),[[1,base],[4,head]])
@@ -1089,11 +1089,11 @@ test('resolve quotations to exact snapshot locations and reject ambiguous or con
   const invalid=[ref,{...target,line:2},{...target,line:null},{...target,above:'move'},
     {...target,below:''},{...ref,quote:'return'}, {...target,side:'before'}, {...target,path:'terms.md'}]
   const bad=respond(repo,base,head,'eval',{...answer,findings:[...answer.findings,
-    ...invalid.map(r=>decision([rule,r]))]},...opts)
+    ...invalid.map(r=>decision([rule,r]))]},...opts,'--citation','quote')
   assert.equal(bad.errors.length,invalid.length)
   assert.deepEqual(bad.findings,ok.findings)
   assert.equal(bad.status,'incomplete')
-  const legacy=respond(repo,base,head,'eval',answer,...opts,'--citation','line')
+  const legacy=respond(repo,base,head,'eval',answer,...opts)
   assert.equal(legacy.findings.length,0)
   assert.equal(legacy.status,'incomplete')
 })
@@ -1107,8 +1107,8 @@ test('quote lookup is limited to complete supplied lines in eval and fixed files
   const head=commit()
   const ref={side:'after',path:'checkout.py',quote:'hidden = True'}
   const answer={findings:[{decision:'changed',scenario:'read',impact:'visible',refs:[ref]}],limitations:[]}
-  assert.equal(respond(repo,base,head,'eval',answer).findings.length,0)
-  const text=run(repo,base,head,'--mode','daily','--format','prompt')
+  assert.equal(respond(repo,base,head,'eval',answer,'--citation','quote').findings.length,0)
+  const text=run(repo,base,head,'--mode','daily','--format','prompt','--citation','quote')
   const id=requestId(text)
   write('checkout.py','hidden = True')
   const report=JSON.parse(cli(repo,['answer',id],{...answer,requestId:id}).stdout)
@@ -1116,7 +1116,7 @@ test('quote lookup is limited to complete supplied lines in eval and fixed files
   assert.deepEqual([match.line,match.source,match.snapshot],[72,'repository',head])
   const replay=cli(repo,['replay',id]).stdout
   assert.equal(replay.replaceAll(requestId(replay),id),text)
-  const args=['--worktree','--mode','daily','--format','prompt']
+  const args=['--worktree','--mode','daily','--format','prompt','--citation','quote']
   const local=requestId(cli(repo,['review',...args]).stdout)
   write('checkout.py','hidden = False')
   const result=JSON.parse(cli(repo,['answer',local],{...answer,requestId:local}).stdout)
@@ -1134,12 +1134,12 @@ test('switching locator preserves the verified finding, while the evidence scope
   const answer=(...refs)=>({findings:refs.map(r=>({decision:'declined',impact:'not run',scenario:'start',refs:[r]})),limitations:[]})
   const fixed={...ref,line:2}
   const prior=respond(repo,base,head,'eval',answer(fixed),'--citation','line')
-  const resolved=respond(repo,base,head,'eval',answer(ref,fixed))
+  const resolved=respond(repo,base,head,'eval',answer(ref,fixed),'--citation','quote')
   assert.equal(prior.findings.length,1)
   assert.deepEqual(resolved.findings,prior.findings)
   const hidden={...ref,above:'export function stop() {'}
-  assert.equal(respond(repo,base,head,'eval',answer(hidden)).findings.length,0)
-  const daily=respond(repo,base,head,'daily',answer(ref,hidden))
+  assert.equal(respond(repo,base,head,'eval',answer(hidden),'--citation','quote').findings.length,0)
+  const daily=respond(repo,base,head,'daily',answer(ref,hidden),'--citation','quote')
   assert.equal(daily.errors.length,1)
   assert.equal(daily.findings.length,1)
   assert.deepEqual(daily.findings[0].refs.map(r=>[r.line,r.source]),[[80,'repository']])
