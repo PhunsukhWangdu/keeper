@@ -8,14 +8,14 @@ const languages: Record<string, string> = {
 }
 let registered = false
 
-export type Site = { name: string; role: 'definition' | 'use'; line: number; importOnly?: true }
+export type Site = { name: string; role: 'definition' | 'use'; line: number; importOnly?: true; end?:number; module?:string }
 
 export function language(path: string) {
   return languages[extname(path)]
 }
 
 // One-hop candidates only. Matching a name is not proof of symbol identity.
-export function sites(lang: string, text: string): Site[] {
+export function sites(lang: string, text: string, detail=false): Site[] {
   if (lang === 'python' && !registered) {
     registerDynamicLanguage({ python })
     registered = true
@@ -39,8 +39,12 @@ export function sites(lang: string, text: string): Site[] {
     const member = (kind === 'attribute' && parent.field('attribute')?.id() === node.id())
       || (kind === 'member_expression' && parent.field('property')?.id() === node.id())
     if (definition || called || constructed || imported || member) {
+      const statement = detail && imported ? node.ancestors().find(n=>
+        ['import_statement','import_from_statement'].includes(String(n.kind()))) : undefined
+      const module = statement?.field('module_name')?.text() ?? statement?.field('source')?.text().slice(1,-1)
       result.push({ name: node.text(), role: definition ? 'definition' : 'use', line: node.range().start.line + 1,
-        ...(imported && { importOnly: true }) })
+        ...(imported && { importOnly: true }), ...(detail && definition && {end:parent.range().end.line+1}),
+        ...(module && {module}) })
     }
   }
   return result

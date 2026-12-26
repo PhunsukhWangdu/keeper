@@ -67,11 +67,11 @@ function numbered({before,after,path,text}:Block) {
   return {path,[key]:text.split('\n').map((r,i)=>starts.map(n=>n+i).join('/')+' '+r).join('\n')}
 }
 
-export function compact({changes,related,extra}:Packet, labels=false) {
+export function compact({changes,related,extra}:Packet, labels=false, flow=false) {
   const render = (b:Block)=>labels ? numbered(b) : b
   return {
     changes:changes.map(({path,kind,modes,versions})=>({path,kind,modes,blocks:blocks(versions).map(render)})),
-    related:related.map(({via,match,excerpt})=>({via,match,excerpt:render(block(excerpt))})),
+    related:related.map(({via,match,excerpt})=>flow ? {excerpt:block(excerpt)} : {via,match,excerpt:render(block(excerpt))}),
     extra:extra?.map(v=>render(block(v))),
     lines:labels ? '每行开头是行号，before/after 列出两侧行号。quote 只复制行号后的原文。'
       : '块中 before、after 数字各为该侧起始行。两者都有则原文相同。',
@@ -95,10 +95,11 @@ export type Hints = Iterable<{source:Source; line:number}>
 
 // Spend only saved bytes. Interleave files so one large edit cannot consume
 // all the evidence budget before another file gets its first opportunity.
-export function extend(packet:Packet, hints:Hints[], labels=false) {
+export function extend(packet:Packet, hints:Hints[], labels=false, flow?:{original:string[];gaps:string[]}) {
   const {changes,related} = packet
   const extra:Window[] = []
-  let remaining = size({changes,related}) - size(compact({changes,related,extra},labels))
+  let remaining = size({changes,related}) - size(compact({changes,related,extra},labels,!!flow))
+  if (flow) remaining-=size(flow.gaps)-size(flow.original)
   if (remaining<0) return
   const covered = new Map<string,Set<number>>()
   function rows(side:Side,path:string) {
@@ -115,14 +116,19 @@ export function extend(packet:Packet, hints:Hints[], labels=false) {
       const {side,path} = source
       const seen = rows(side,path)
       if (seen.has(line)) continue
-      if (!cache.has(source)) cache.set(source,source.text.split('\n'))
+      if (!cache.has(source)) {
+        const content = source.text.split('\n')
+        if (flow && content.at(-1)==='') content.pop()
+        cache.set(source,content)
+      }
       const lines = cache.get(source)!
+      if (line>lines.length) continue
       let start=line,end=line
       while(start>1 && start>line-3 && !seen.has(start-1)) start--
       while(end<lines.length && end<line+6 && !seen.has(end+1)) end++
       for (let i=start;i<=end;i++) seen.add(i)
       const text = lines.slice(start-1,end).join('\n')
-      if (text.trim()) yield {side,path,start,end,text,clipped:true}
+      if (text.trim()) yield {side,path,start,end,text,clipped:!flow || start>1 || end<lines.length}
     }
   }
   let streams = hints.map(candidates)

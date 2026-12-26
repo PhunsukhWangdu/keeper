@@ -43,6 +43,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     ...changes.flatMap(c => [
       ...(c.modes ? [`文件模式 ${c.path} ${c.modes.before ?? '–'} → ${c.modes.after ?? '–'}`] : []),
       ...c.versions.map(v => `${v.side} ${v.path}:${v.start}-${v.end}`)]),
+    ...(evidence.scopeInput?.method ? ['取证方法 ' + evidence.scopeInput.method] : []),
     ...(evidence.scopeInput?.lesson ? ['试用查法 ' + evidence.scopeInput.lesson] : []),
     ...(evidence.extra ?? []).map(s=>`补查 ${s.side} ${s.path}:${s.start}-${s.end}`),
     ...related.map(({excerpt: s}) => `关联 ${s.path}:${s.start}-${s.end}${s.clipped ? '（截取）' : ''}`),

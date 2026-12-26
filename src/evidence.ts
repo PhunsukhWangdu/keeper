@@ -1,3 +1,4 @@
+import { flow } from './flow.js'
 import { edits, extend, type Hints } from './windows.js'
 import { excluded } from './content.js'
 import { snapshots, type Source } from './snapshots.js'
@@ -20,7 +21,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
   return { ...source, start, end, text, clipped }
 }
 
-export type Scope = { lesson?:string; method?:'context'|'edits'|'numbered'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
+export type Scope = { lesson?:string; method?:'context'|'edits'|'numbered'|'flow'; follow?:boolean; goals?:string[]; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
     scope: Scope = {}, local?: Local, index?: Index) {
@@ -40,6 +41,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     }
     return a?.oid !== b?.oid || a?.mode !== b?.mode
   }))
+  const files = scope.method==='flow' ? new Map<string,{source:Source;sites:Site[]}>() : undefined
   function parseSites(source: Source) {
     const lang = language(source.path)
     if (!lang) {
@@ -48,7 +50,10 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     }
     try {
       const entry = trees[source.side].get(source.path)!
-      return index ? index.parse(lang, entry.oid, () => source.text) : sites(lang, source.text)
+      const points = index ? index.parse(lang,entry.oid,()=>source.text,!!files) : sites(lang,source.text,!!files)
+      if (!files) return points
+      files.set(source.side+':'+source.path,{source,sites:points})
+      return points.map(({end,module,...site})=>site)
     } catch {
       gaps.add(`${source.side} ${source.path}: syntax analysis failed`)
       return []
@@ -154,15 +159,35 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     if (matches>limit) gaps.add(prefix+'Only the first '+limit+' related files shown')
   }
   search(seeds,false)
-  const extra = scope.method ? extend({changes,related},hints,scope.method==='numbered') : undefined
+  const packet = {changes,related}
+  const standard = scope.method && !files ? extend(packet,hints,scope.method==='numbered') : undefined
   if (next.size) search(next,true)
+  function supplement() {
+    if (!files) return standard
+    const original = [...gaps]
+    const links = flow(files, changed, names=>git.search(local ? range.before : range.after,names)
+      .filter(path=>!changed.has(path) && language(path) && !excluded(path)), path=>{
+        const source = read('after',path)
+        if (source) parseSites(source)
+        trace.push({path,state:source?'read':'skipped'})
+    })
+    if (links.limited) gaps.add('Flow search limited')
+    const extra = extend(packet,[...links.hints,...hints],false,{original,gaps:[...gaps]})
+    if (!extra) {
+      // Preserve the base packet and mark the incomplete supplemental search.
+      for (const gap of gaps) if (!original.includes(gap)) gaps.delete(gap)
+      gaps.add('Flow budget exhausted')
+    }
+    return extra
+  }
+  const extra = supplement()
   const evidence = {
     scopeInput: scope, checks: checks(signals(changes), scope.disabled ?? [], scope.strategy, focus),
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related, gaps: [...gaps],
     extra,
-    scope: followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
+    scope: files ? 'Inspect extra first. Links up to two hops are clues only.' : followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.
   return { evidence, read }

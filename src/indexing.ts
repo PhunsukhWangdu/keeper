@@ -10,12 +10,12 @@ export function indexer(db: DatabaseSync) {
   const lookup = db.prepare('SELECT body, digest FROM syntax WHERE key=?')
   const save = db.prepare('INSERT OR REPLACE INTO syntax VALUES(?,?,?)')
   let parsed = 0
-  function parse(lang: string, oid: string, read: () => string): Site[] {
-    const key = JSON.stringify([1, lang, oid])
+  function parse(lang: string, oid: string, read: () => string, detail=false): Site[] {
+    const key = JSON.stringify([detail ? 2 : 1, lang, oid])
     const digest = (body: string) => createHash('sha256').update(key).update(body).digest('hex')
     const row = lookup.get(key)
     if (row && digest(String(row.body)) === row.digest) return JSON.parse(String(row.body))
-    const points = sites(lang, read())
+    const points = sites(lang, read(), detail)
     parsed++
     const body = JSON.stringify(points)
     save.run(key, body, digest(body))

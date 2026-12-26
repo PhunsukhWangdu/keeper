@@ -1241,3 +1241,36 @@ test('a second search cannot erase earlier evidence of reading or clipping', t=>
   const diagnosis=JSON.parse(cli(repo,['rsi','diagnose',report.id]).stdout)
   assert.deepEqual(diagnosis.cited.map(c=>c.stage),['relatedOmitted','relatedOmitted'])
 })
+
+test('flow recovers a caller and the downstream write even with common names, within the original byte budget', t=>{
+  const {repo,write,commit}=project(t)
+  for(let i=0;i<55;i++) write('client'+i+'.py','def save(ticket): return ticket\n')
+  write('z_store.py','def save(ticket):\n    return ticket.count + 2\n')
+  write('z_route.py','from z_store import save\nfrom rule import price\ndef send(t):\n    return save(price(t))\n')
+  const pad=Array(80).fill('# leave room between the independent changes').join('\n')
+  const code=n=>'vat = '+n+'\n'+pad+'\ndef price(ticket):\n    ticket.count += '+n+'\n    return ticket\n'
+  write('rule.py',code(0))
+  const base=commit()
+  write('rule.py',code(2))
+  const head=commit()
+  const args=['--mode','eval','--citation','quote','--format','prompt']
+  const plain=run(repo,base,head,...args)
+  const candidate=run(repo,base,head,...args,'--method','flow')
+  assert.ok(!plain.includes('return ticket.count + 2'))
+  assert.ok(Buffer.byteLength(candidate)<=Buffer.byteLength(plain))
+  const request=requestId(candidate)
+  const refs=[['rule.py','ticket.count += 2'],['z_route.py','return save(price(t))'],['z_store.py','return ticket.count + 2']]
+    .map(([path,quote])=>({side:'after',path,quote}))
+  const answer=id=>cli(repo,['answer',id,'--model','test'],{requestId:id,limitations:[],
+    findings:[{decision:'multiple additions',scenario:'one ticket',impact:'twice',refs}]})
+  assert.equal(answer(requestId(plain)).status,1)
+  assert.equal(answer(request).status,0)
+  const diff=JSON.parse(cli(repo,['rsi','coverage',request]).stdout)
+  assert.deepEqual(diff.lost,[])
+  assert.ok(diff.gained.some(p=>p.path==='z_store.py'))
+  const replay=cli(repo,['replay',request]).stdout
+  assert.equal(replay.replace(requestId(replay),request),candidate)
+  const pair=cli(repo,['rsi','methods'],{baseline:requestId(plain),candidate:request,required:['sum'],serious:[],before:{},after:{F1:'sum'}})
+  assert.equal(pair.status,0,pair.stderr)
+  assert.equal(JSON.parse(pair.stdout).result.metrics.uncertain,true)
+})
