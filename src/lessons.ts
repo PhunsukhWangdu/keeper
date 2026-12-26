@@ -98,7 +98,10 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   // Recheck, never accept the host's cached diagnosis or align rows by order.
   function compareDraft(raw:string) {
     const {claims,result}=inspect(context,request.mode,bind(request,raw))
-    const rows=claims.map(({index,refs})=>({label:'draft['+index+']',refs}))
+    const rows=[
+      ...claims.map(({index,refs})=>({label:'draft['+index+']',refs})),
+      ...observations(result),
+    ]
     const draftUses=citationUses(rows)
     const {cited}=traceChain(labels.map(ref=>({...ref,usedIn:draftUses(ref)})),rows)
     return {source:'host',sha256:createHash('sha256').update(raw).digest('hex'),cited,

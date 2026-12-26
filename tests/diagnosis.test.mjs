@@ -240,3 +240,23 @@ test('a bound draft with no format errors can still omit requested work', t=>{
   assert.deepEqual(proof.progress,report.progress)
   assert.match(task,/"unresolved":\["goal 1","goal 2"\]/)
 })
+
+test('a missed issue observed outside findings has the same attribution before and after delivery', t=>{
+  const {cli,id,finding}=review(t,'daily','--goal','cost','--lesson','scope:contrast')
+  const [rule,call]=finding.refs
+  const charge={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
+  const draft={requestId:id,findings:[],limitations:[],goals:[
+    {goal:1,observation:'increases count',refs:[call],unknown:[]},
+    {goal:1,observation:'computes cost',refs:[charge],unknown:[]},
+  ],contrast:{pair:'one, two',expected:'0,1',before:'0,1',after:'1,2',refs:[rule],unknown:[]}}
+  cli(['answer',id],draft,1)
+  cli(['feedback',id,'missed','--note','first delivery charged'])
+  cli(['rsi','learn',id],{feedback:1,check:'scope',comparison:'chain',draft:JSON.stringify(draft),
+    refs:{requirement:[rule],trigger:[call],decision:[charge],result:[call]},
+    basis:'actual charge for one',exception:'two cost one'})
+  const {chain}=JSON.parse(cli(['rsi','log'])).events[0].result
+  assert.equal(chain.cited['goal 1 row 1'].decision,'none')
+  assert.equal(chain.cited['goal 1 row 2'].decision,'all')
+  assert.equal(chain.cited.contrast.requirement,'all')
+  assert.deepEqual(chain.draft.cited,chain.cited)
+})
