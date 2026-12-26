@@ -100,9 +100,9 @@ function scan(path:string,root:SgNode,positions:(string|undefined)[],moduleNames
     }
     if (at) {
       if (guard && guard!==at) edges.push({at,kind:'when',to:guard})
-      if (kind==='variable_declarator') {
-        const pattern=node.field('name')
-        if (pattern && !pattern.is('identifier')) shadow(scope,pattern)
+      if (assignments.has(kind)) {
+        const target=node.field('left') ?? node.field('name')
+        if (target && String(target.kind()).includes('pattern')) shadow(scope,target)
       }
       if (guards.has(kind)) guard=at
       if (kind==='return_statement') scope.exits.add(at)

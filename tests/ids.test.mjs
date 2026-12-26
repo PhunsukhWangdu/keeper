@@ -490,3 +490,30 @@ test('a parameter and a block-local value cannot borrow the implementation or wr
   assert.ok(at(3).call.some(([path])=>path==='raw.ts'))
   assert.equal(at(11)?.call,undefined)
 })
+
+test('a window ending on a newline cannot join scopes across an unseen declaration', t=>{
+  const prefix='def bill(n):\n    value = n + 1\n    #'
+  const suffix='\n    return value\n'
+  const body=prefix+'x'.repeat(4000-prefix.length-suffix.length)+suffix
+  const current=body+'def debug(value):\n    return value + 5\n'
+  const {base,write,commit,review,cli}=project(t,current.replace('n + 1','n + 0').replace('+ 5','+ 3'))
+  write(current)
+  const {packet,id}=review('--base',base,'--head',commit(),'--mode','eval','--method','edits')
+  const text=JSON.stringify(packet)
+  assert.ok(text.includes('return value + 5') && !text.includes('def debug('))
+  const {backtrack}=JSON.parse(cli(['preflight',id,'--backtrack'],{requestId:id,findings:[],limitations:[]}))
+  const labels=JSON.stringify(backtrack.links)
+  const idFor=code=>text.match(new RegExp('(E[0-9a-f]+) +'+code))[1]
+  assert.ok(labels.includes(idFor('value = n . 1')))
+  assert.ok(!labels.includes(idFor('return value . 5')))
+})
+
+test('an unpacked callable does not refer to an outer definition', t=>{
+  const {base,write,commit,cli}=project(t,'')
+  write('def adapt(n):\n    return n // 10\n\ndef total(n, pair):\n    adapt, unit = pair\n    return adapt(n)\n')
+  const task=cli(['review','--base',base,'--head',commit(),'--format','prompt','--mode','eval'])
+  const requestId=task.match(/"requestId":"([^"]+)"/)[1]
+  const {backtrack}=JSON.parse(cli(['preflight',requestId,'--backtrack'],{requestId,findings:[],limitations:[]}))
+  assert.ok(!backtrack.links.some(edge=>edge.call))
+  assert.equal(backtrack.partial,true)
+})

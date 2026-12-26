@@ -29,9 +29,12 @@ function* fragments(windows:Window[],contract:string|undefined,labels:Map<string
     if (w.side!=='after' || w.path===contract) continue
     if (!files.has(w.path)) files.set(w.path,new Map())
     const lines=files.get(w.path)!
-    w.text.split('\n').forEach((text,i)=>{
+    w.text.split('\n').forEach((text,i,parts)=>{
       const n=w.start+i
-      if (text.trim() && !labels.has(locationKey({side:w.side,path:w.path,line:n}))) return
+      // The whitespace after the last LF can be a prefix of a hidden line.
+      // Only a complete blank line or a verified position can close a gap.
+      const blank=!text.trim() && (!w.clipped || i<parts.length-1)
+      if (!blank && !labels.has(locationKey({side:w.side,path:w.path,line:n}))) return
       if (!lines.has(n) || lines.get(n)!.length<text.length) lines.set(n,text)
     })
   }
