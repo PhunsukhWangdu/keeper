@@ -1274,3 +1274,29 @@ test('flow recovers a caller and the downstream write even with common names, wi
   assert.equal(pair.status,0,pair.stderr)
   assert.equal(JSON.parse(pair.stdout).result.metrics.uncertain,true)
 })
+
+test('follow-up searches keep earlier locations and distinguish a read from a usable window', t=>{
+  const {repo,write,commit}=project(t)
+  write('core.py','def price(n): return n')
+  write('handler.py','from core import price\nfrom store import save\ndef handle(n): return save(price(n))')
+  write('store.py','ADJUSTMENT = 10\n# margin applies separately\n\ndef save(n):\n    return n + ADJUSTMENT')
+  const base=commit()
+  write('core.py','def price(n): return n + 1')
+  const head=commit()
+  const options=['--method','flow','--citation','quote']
+  const answer={findings:[{decision:'margin',scenario:'one',impact:'price',
+    refs:[{side:'after',path:'store.py',quote:'ADJUSTMENT = 10'}]}],limitations:[]}
+  for(const extra of [[],['--lesson','lifecycle:interrupt:trace']]){
+    const result=respond(repo,base,head,'eval',answer,...options,...extra)
+    assert.deepEqual(result.errors,[])
+  }
+  write('store.py','def save(n):\n    description = "'+'长'.repeat(1300)+'"\n    return n + 10')
+  const from=commit()
+  write('core.py','def price(n): return n + 2')
+  const to=commit()
+  const short=respond(repo,from,to,'eval',{findings:[],limitations:[]},...options)
+  assert.equal(short.status,'incomplete')
+  assert.ok(short.evidence.gaps.some(g=>/budget/i.test(g)))
+  const budget=JSON.parse(cli(repo,['rsi','coverage',short.id]).stdout)
+  assert.ok(budget.candidateBytes<=budget.baselineBytes)
+})

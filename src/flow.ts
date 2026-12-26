@@ -45,8 +45,7 @@ function frontier(matches:Match[]) {
 
 const stem = (path:string)=>posix.basename(path,posix.extname(path))
 function modules(file:File) {
-  return new Set(file.sites.flatMap(p=>p.module
-    ? [file.source.path.endsWith('.py') ? p.module.split('.').at(-1)! : stem(p.module)] : []))
+  return new Set(file.sites.flatMap(p=>p.module ?? []))
 }
 
 // Bounded search over the fixed tree. Imports are ranking signals, never
@@ -71,7 +70,8 @@ export function flow(files:Map<string,File>, changed:Set<string>,
     const names = [...new Set([...links.values()].map(l=>l.site.name))]
     if (names.length>32) limited=true
     if (!names.length) break
-    const imports = new Set(seeds.flatMap(m=>[...modules(m.file)]))
+    const dependencies = new Map(seeds.map(m=>[m.file,modules(m.file)]))
+    const imports = new Set([...dependencies.values()].flatMap(names=>[...names]))
     const dirs = new Set(seeds.map(m=>posix.dirname(m.file.source.path)))
     function priority(path:string) {
       return Number(imports.has(stem(path)))*2 + Number(dirs.has(posix.dirname(path)))
@@ -90,7 +90,7 @@ export function flow(files:Map<string,File>, changed:Set<string>,
         if (!link || site.importOnly || file===link.file) continue
         const key = file.source.path+':'+site.line
         if (visited.has(key)) continue
-        const direct = imported.has(stem(link.file.source.path)) || imports.has(stem(file.source.path))
+        const direct = imported.has(stem(link.file.source.path)) || dependencies.get(link.file)?.has(stem(file.source.path))
         const rank = (direct ? 4 : 0) + (site.role==='use' ? 1 : 0)
         byLine.set(site.line,Math.max(rank,byLine.get(site.line) ?? 0))
       }

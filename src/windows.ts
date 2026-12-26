@@ -95,12 +95,14 @@ export type Hints = Iterable<{source:Source; line:number}>
 
 // Spend only saved bytes. Interleave files so one large edit cannot consume
 // all the evidence budget before another file gets its first opportunity.
-export function extend(packet:Packet, hints:Hints[], labels=false, flow?:{original:string[];gaps:string[]}) {
+export function extend(packet:Packet, hints:Hints[], labels=false, flow?:{omitted:boolean}) {
   const {changes,related} = packet
-  const extra:Window[] = []
+  const extra:Window[] = [...(packet.extra ?? [])]
   let remaining = size({changes,related}) - size(compact({changes,related,extra},labels,!!flow))
-  if (flow) remaining-=size(flow.gaps)-size(flow.original)
-  if (remaining<0) return
+  if (remaining<0) {
+    if (flow && hints.length) flow.omitted=true
+    return packet.extra
+  }
   const covered = new Map<string,Set<number>>()
   function rows(side:Side,path:string) {
     const key = side+':'+path
@@ -132,13 +134,14 @@ export function extend(packet:Packet, hints:Hints[], labels=false, flow?:{origin
     }
   }
   let streams = hints.map(candidates)
-  while (remaining>0 && streams.length) {
+  while ((flow || remaining>0) && streams.length) {
     streams = streams.filter(stream=>{
       const next = stream.next()
       if (next.done) return false
       const snippet = block(next.value)
       const cost = size(labels ? numbered(snippet) : snippet) + Number(extra.length>0)
       if (cost<=remaining) { remaining-=cost; extra.push(next.value) }
+      else if (flow) flow.omitted=true
       return true
     })
   }

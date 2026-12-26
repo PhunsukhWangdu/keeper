@@ -58,7 +58,7 @@ function prompt(evidence: Evidence, mode: Mode, id: string, format:Format) {
     : `材料是起点。请自主追查遗漏的入口、调用方、测试和反例，可只读使用 git grep、git show 和 git diff。
 before=${range.before}，after=${range.after}。按这两个快照取证，不用工作区替代。可引用材料之外的快照代码。`
   const guidance = evidence.scopeInput.method==='flow' && !evidence.scopeInput.follow
-    ? '按 requested 核对业务目标。沿改动查调用、写入与读回，试异常输入、状态反转及中断。测试是否预填结果？排除合法反例。报新增或新可达后果，根因去重，写明缺口。'
+    ? '按 requested 核对业务目标。沿改动追到写入和读回，推演异常、反转和中断。测试有无预填结果？排除合法反例。报新增或新可达后果、根因及缺口。契约也须引用完整原行。'
     : evidence.scopeInput.follow
     ? '按 requested 查新增或新可达问题，related 仅线索。同一输入走不同入口，沿首次写入→中断→重试→读回推演，比较最终结果。用合法反例排除分工差异。报触发、后果及各处证据，根因去重。'
     : '按 checks 的 requested 方法追查，说明未覆盖项。忽略存量噪声，旧逻辑新可达时说明原因。related 仅为同名线索。核实是否同一决策，排除合理差异。找出能复现的输入、实际影响和各相关位置，同一根因只报一次。'

@@ -1,4 +1,4 @@
-import { extname } from 'node:path'
+import { extname, posix } from 'node:path'
 import python from '@ast-grep/lang-python'
 import { Lang, parse, registerDynamicLanguage } from '@ast-grep/napi'
 
@@ -12,6 +12,14 @@ export type Site = { name: string; role: 'definition' | 'use'; line: number; imp
 
 export function language(path: string) {
   return languages[extname(path)]
+}
+
+// Keep only the comparison key. A module specifier can itself be a
+// program (data URI) or contain private query parameters.
+function moduleName(specifier:string|undefined, python:boolean) {
+  if (!specifier || !/^[\p{L}\p{N}_@./-]+$/u.test(specifier)) return
+  const name = python ? specifier.split('.').at(-1) : posix.basename(specifier,posix.extname(specifier))
+  if (name && name.length<=128) return name
 }
 
 // One-hop candidates only. Matching a name is not proof of symbol identity.
@@ -41,7 +49,8 @@ export function sites(lang: string, text: string, detail=false): Site[] {
     if (definition || called || constructed || imported || member) {
       const statement = detail && imported ? node.ancestors().find(n=>
         ['import_statement','import_from_statement'].includes(String(n.kind()))) : undefined
-      const module = statement?.field('module_name')?.text() ?? statement?.field('source')?.text().slice(1,-1)
+      const module = moduleName(statement?.field('module_name')?.text() ??
+        statement?.field('source')?.text().slice(1,-1),lang==='python')
       result.push({ name: node.text(), role: definition ? 'definition' : 'use', line: node.range().start.line + 1,
         ...(imported && { importOnly: true }), ...(detail && definition && {end:parent.range().end.line+1}),
         ...(module && {module}) })

@@ -105,7 +105,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
 
   // The second pass has its own allowance. It cannot evict an original
   // excerpt, even when the source file contains many unrelated symbols.
-  const trace: {path:string;state:string}[] = []
+  const trace: {path:string;state:string;reason?:string}[] = []
   const related: {via:Point;match:Site;excerpt:ReturnType<typeof excerpt>}[] = []
   const next = new Map<string,Point>()
   function search(frontier:Map<string,Point>, second:boolean) {
@@ -160,34 +160,37 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   }
   search(seeds,false)
   const packet = {changes,related}
-  const standard = scope.method && !files ? extend(packet,hints,scope.method==='numbered') : undefined
-  if (next.size) search(next,true)
+  // Layer the optional searches. A new pass may spend savings from the
+  // description of a link, never the space of an earlier code window.
+  const edited = scope.method ? extend(packet,hints,scope.method==='numbered') : undefined
   function supplement() {
-    if (!files) return standard
-    const original = [...gaps]
+    if (!files) return edited
     const links = flow(files, changed, names=>git.search(local ? range.before : range.after,names)
       .filter(path=>!changed.has(path) && language(path) && !excluded(path)), path=>{
+        const start = gaps.size
         const source = read('after',path)
         if (source) parseSites(source)
-        trace.push({path,state:source?'read':'skipped'})
+        // Retain full diagnostics locally. One short notice covers these
+        // additional reads in the byte-bounded model packet.
+        const reasons = [...gaps].slice(start)
+        for (const reason of reasons) gaps.delete(reason)
+        trace.push({path,state:source?'read':'skipped',reason:reasons.join(', ') || undefined})
     })
-    if (links.limited) gaps.add('Flow search limited')
-    const extra = extend(packet,[...links.hints,...hints],false,{original,gaps:[...gaps]})
-    if (!extra) {
-      // Preserve the base packet and mark the incomplete supplemental search.
-      for (const gap of gaps) if (!original.includes(gap)) gaps.delete(gap)
-      gaps.add('Flow budget exhausted')
-    }
+    const budget = {omitted:false}
+    const extra = extend({...packet,extra:edited},links.hints,false,budget)
+    if (budget.omitted) gaps.add('Flow budget exhausted')
+    if (links.limited || trace.some(r=>r.reason)) gaps.add('Flow incomplete')
     return extra
   }
   const extra = supplement()
+  if (next.size) search(next,true)
   const evidence = {
     scopeInput: scope, checks: checks(signals(changes), scope.disabled ?? [], scope.strategy, focus),
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
     stage: 'evidence-only', range, contract: rules, changedCount: changed.size, changes,
     trace, related, gaps: [...gaps],
     extra,
-    scope: files ? 'Inspect extra first. Links up to two hops are clues only.' : followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
+    scope: files ? 'Up to two hops. Links are clues.' : followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.
   return { evidence, read }

@@ -53,7 +53,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     ...(evidence.checks ?? []).map(c => [c.name, c.state, c.reason].join(' ')),
     ...(evidence.local?.included ?? []).map(p => '已纳入 ' + p),
     ...(evidence.local?.omitted ?? []).map(p => '未纳入 ' + p),
-    ...evidence.trace.map(r => '检索 ' + r.path + ' ' + r.state),
+    ...evidence.trace.map(r => '检索 ' + r.path + ' ' + r.state + (r.reason ? ' ' + r.reason : '')),
     ...gaps.map(g => '取证缺口　' + g), ...(result?.limitations ?? []).map(s => '未验证　' + s),
     ...(result?.errors ?? []).map(s => '错误　' + s)].join('\n'))
   if (feedback.length) {
