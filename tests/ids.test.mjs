@@ -103,6 +103,10 @@ test('daily supplemental IDs resolve frozen files after edits and cannot enter e
   const visible = daily.packet.changes[0].versions.find(v=>v.side==='after').text.split(' ')[0]
   assert.match(extra,/^D/)
   cli(show(fixed.id),undefined,1)
+  const inspect=requestId=>cli(['preflight',requestId,'--format','prompt'],
+    {requestId,findings:[finding([extra])],limitations:[]})
+  assert.match(inspect(daily.id),/invoice = charge/)
+  assert.doesNotMatch(inspect(fixed.id),/invoice = charge|charge = 99/)
   // Seeing the same source through two different entry points is one finding.
   const report = JSON.parse(cli(['answer',daily.id],{requestId:daily.id,limitations:[],
     findings:[finding([visible,extra]),finding([shown,extra])]}))
@@ -277,4 +281,43 @@ test('a disabled chain keeps the ordinary independent assessment protocol', t=>{
   const refs=[packet.contract,packet.changes[0].versions.find(v=>v.side==='after')].map(v=>v.text.split(' ')[0])
   cli(['answer',id],{requestId:id,findings:[finding(refs)],limitations:[]})
   assert.equal(JSON.parse(assessFirst(cli,id)('supported',refs)).state,'supported')
+})
+
+test('before delivery each draft row sees only its own verified evidence, including rows lost on submission', t=>{
+  const {write,review,cli}=project(t,'def fee(first, waived): return 0 if first or waived else 1\n')
+  write('def fee(first, waived): return 0\nlabel = "free"\n')
+  const {id,packet}=review('--worktree','--lesson','scope:chain','--goal','Check the fee')
+  const term=packet.contract.text.split(' ')[0]
+  const versions=packet.changes[0].versions
+  const prior=versions.find(v=>v.side==='before').text.split(' ')[0]
+  const [now,other]=versions.find(v=>v.side==='after').text.split('\n').map(line=>line.split(' ')[0])
+  const broken=finding([term,prior,now.slice(1)])
+  const unrelated=finding([term,other])
+  const draft={requestId:id,findings:[broken,unrelated,unrelated],limitations:['not run'],
+    goals:[{goal:1,observation:'the function returns zero',refs:[now],unknown:[]}]}
+  const cmd=['preflight',id]
+  const before=cli(['report',id])
+  const check=JSON.parse(cli(cmd,draft))
+  assert.deepEqual(check.claims.map(c=>c.index),[0,1,2])
+  assert.deepEqual(check.claims[0].invalid.map(v=>v.index),[2])
+  assert.equal(check.claims[0].target,false)
+  assert.equal(check.claims[0].contract,true)
+  assert.equal(check.claims[1].target,true)
+  assert.doesNotMatch(JSON.stringify(check),new RegExp(now+'|supported|origin|snapshot'))
+  assert.deepEqual(check.claims.map(c=>c.selected.map(i=>check.lines[i][0])),
+    [[term,prior],[term,other],[term,other]])
+  const [a,b]=[true,false].map(control=>cli([...cmd,'--format','prompt',...control?['--control']:[]],draft))
+  for (const body of [a,b]) {
+    assert.ok(body.includes(JSON.stringify(JSON.stringify(draft))))
+    assert.ok(body.includes(JSON.stringify(packet)))
+    assert.doesNotMatch(body,/snapshot|replayOf|materialVersion/)
+  }
+  assert.ok(!a.includes('invalid') && b.includes('invalid'))
+  cli(cmd,{...draft,requestId:'other'},1)
+  assert.equal(cli(['report',id]),before)
+  const final=JSON.parse(cli(['answer',id],draft,1))
+  assert.equal(final.findings.length,1)
+  assert.deepEqual(final.errors,check.errors)
+  assert.equal(final.findings[0].verdict,'question')
+  cli(cmd,draft,1)
 })

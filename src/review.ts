@@ -24,7 +24,7 @@ export function currentFormat(citation:string='line'):Format {
 }
 const formats:Format[] = [
   currentFormat(), currentFormat('quote'), currentFormat('id'),
-  ...(['line','quote','id'] as const).map(citation=>({...currentFormat(citation),version:'0.11.0'})),
+  ...['0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
   {...currentFormat('line'),version:'0.9.1'}, {...currentFormat('quote'),version:'0.9.1'},
   {...currentFormat('line'),version:'0.9.0'}, {...currentFormat('quote'),version:'0.9.0'},
   {...currentFormat('line'),version:'0.8.0'}, {...currentFormat('quote'),version:'0.8.0'},
@@ -82,7 +82,7 @@ export function material(evidence:Evidence, mode:Mode, format:Format, read?:Cont
   return {...packet,...data,contract:packet.contract && renderer.excerpt(packet.contract)}
 }
 
-function prompt(evidence:Evidence, mode:Mode, id:string, format:Format, read?:Context['read']) {
+export function prompt(evidence:Evidence, mode:Mode, id:string, format:Format, read?:Context['read']) {
   const {range,local,scopeInput:fixed}=evidence
   const ids=format.citation==='id'
   const location = evidence.extra && evidence.scopeInput.method==='numbered'
@@ -242,8 +242,16 @@ export function hasBasis(refs:{side:Side;path:string}[],contract?:string) {
     refs.some(ref=>ref.path!==contract)
 }
 
+export function bind(request:Request,text:string) {
+  let parsed:unknown
+  try { parsed=JSON.parse(text) } catch { throw new Error('invalid JSON') }
+  const answer=object(parsed)
+  if (answer.requestId!==request.id) throw new Error('Missing or mismatched requestId')
+  return answer
+}
+
 // Model output is untrusted. A matching quote verifies only a location, never a conclusion.
-function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mode: Mode, answer: Record<string, unknown>) {
+export function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mode: Mode, answer: Record<string, unknown>) {
   const packet = citations(read).index(windows(evidence))
   const priorLines=new Map<string,Set<string>|undefined>()
   const protocol=format.citation
@@ -292,7 +300,10 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
   }
 
   const limitations = items('limitations', string)
-  const diagnostics: ({index:number} & ReturnType<typeof inspect>)[] = []
+  type Row = {index:number} & ReturnType<typeof inspect>
+  // Keep input indices until delivery. Filtering and de-duplication change F numbers.
+  const claims:Row[] = []
+  const diagnostics:Row[] = []
   const seen = new Set<string>()
   const findings = items('findings', (item, index) => {
     let inspected:ReturnType<typeof inspect> = {refs:[],invalid:[]}
@@ -322,6 +333,8 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
     } catch (error) {
       diagnostics.push({index,...inspected})
       throw error
+    } finally {
+      claims.push({index,...inspected})
     }
   }).filter(f => {
     const key = findingKey(f)
@@ -369,7 +382,8 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
     const state = entries?.some(entry=>entry.refs.length) ? 'partial' : 'unverified'
     return {target,kind:evidence.scopeInput.revisit ? kind : undefined,state,goal:i+1,entries,...value}
   }) : undefined
-  return { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
+  const result = { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
+  return {result,claims}
 }
 
 // The host supplies the answer. It owns model choice and access to tools.
@@ -381,10 +395,9 @@ export async function review(repo: string, request: Request, receive: () => Prom
   try {
     const context = restore(repo, request, local)
     partial = context.partial
-    const answer = object(JSON.parse(await receive()))
-    if (answer.requestId !== request.id) throw new Error('Missing or mismatched requestId')
+    const answer = bind(request,await receive())
     bound = true
-    result = check(context, request.mode, answer)
+    result = check(context, request.mode, answer).result
   } catch (error) {
     result = { contrast:undefined, goals:undefined, diagnostics: [], findings: [], limitations: [], errors: [error instanceof SyntaxError ? 'invalid JSON' :
       error instanceof Error ? error.message : 'response failed'] }

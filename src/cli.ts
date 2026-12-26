@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { lessonSyntax } from './checks.js'
 import { assessment, verification, openClaim } from './assessment.js'
+import { preflight } from './preflight.js'
 import { probe } from './probe.js'
 import { experiment, diagnose, selected } from './experiments.js'
 import { audit } from './tasks.js'
@@ -28,6 +29,7 @@ const usage = `keeper <command> [--repo DIR]
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after] [--format ids]
   review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson ${lessonSyntax}] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  preflight RUN [--format json|prompt] [--control] < draft.json
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   verify RUN --finding F1
@@ -60,7 +62,7 @@ async function main() {
       base: { type: 'string' }, head: { type: 'string' }, contract: { type: 'string' },
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
       'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
-      approve:{type:'boolean'}, selected:{type:'boolean'},
+      control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
       lesson:{type:'string'}, citation:{type:'string'}, goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
@@ -77,7 +79,7 @@ async function main() {
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side','format']],
     ['review', ['lesson','citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
-    ['verify',['finding']], ['assess',['finding','reviewer']],
+    ['preflight',['format','control']], ['verify',['finding']], ['assess',['finding','reviewer']],
     ['report', ['format']], ['replay', []], ['revisit', ['finding']], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
@@ -116,7 +118,9 @@ async function main() {
     } finally { store?.close() }
   }
 
-  if (command==='show' ? values.format!==undefined && format!=='ids' : !['json', 'markdown'].includes(format)) throw new Error(usage)
+  if (command==='preflight') {
+    if (format!=='prompt' && (format!=='json' || values.control)) throw new Error(usage)
+  } else if (command==='show' ? values.format!==undefined && format!=='ids' : !['json', 'markdown'].includes(format)) throw new Error(usage)
   const store = openStore(repo)
   try {
     if (command === 'rsi') {
@@ -130,6 +134,12 @@ async function main() {
     if (command === 'prefer') return console.log(JSON.stringify(store.preferences.prefer(id,kind,note)))
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
+    if (command==='preflight') {
+      const draft=await response()
+      const {request,result}=store.load(id)
+      if (result) throw new Error('Already answered. Replay to start a fresh run.')
+      return console.log(preflight(repo,request,store.snapshot(request),draft,format,values.control))
+    }
     const run = store.load(id)
     if (command==='verify' || command==='assess') {
       if (!finding) throw new Error(usage)

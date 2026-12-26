@@ -30,12 +30,13 @@ type Position={side:string;path:string}
 
 // Provenance is necessary, never sufficient. Only the independent reviewer
 // can establish reachability, causal links and the absence of an exception.
+export function sourceFor(role:Role,{side,path}:Position,contract?:string) {
+  return role==='requirement' ? side==='before' && path===contract
+    : side==='after' && path!==contract
+}
+
 export function missingLinks<T>(chain:Chain<T>,position:(item:T)=>Position,contract?:string) {
-  return roles.filter(role=>!chain[role].some(item=>{
-    const {side,path}=position(item)
-    return role==='requirement' ? side==='before' && path===contract
-      : side==='after' && path!==contract
-  }))
+  return roles.filter(role=>!chain[role].some(item=>sourceFor(role,position(item),contract)))
 }
 
 // Compare exact positions with each original statement in isolation.
