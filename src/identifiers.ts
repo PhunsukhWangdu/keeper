@@ -45,9 +45,13 @@ export function showIds(range:Range,source:Source) {
   return fileRows(range,source).lines.join('\n')
 }
 
+export function evidenceId(range:Range,ref:Location) {
+  return rowKey(fileKey(range,ref),ref.line,ref.quote)
+}
+
 export function identifiers(range:Range,index:Index) {
   const rows=new Map<string,Location>()
-  for (const ref of index.visibleRows()) register(rows,rowKey(fileKey(range,ref),ref.line,ref.quote),ref)
+  for (const ref of index.visibleRows()) register(rows,evidenceId(range,ref),ref)
 
   function mark(file:File,start:number) {
     const prefix=fileKey(range,file)

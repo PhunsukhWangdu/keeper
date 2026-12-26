@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import type { Source } from './snapshots.js'
-import type { Site } from './symbols.js'
+import { moduleStem as stem, type Site } from './symbols.js'
 import { edits, type Hints } from './windows.js'
 
 type File = {source:Source; sites:Site[]}
@@ -43,7 +43,6 @@ function frontier(matches:Match[]) {
   return links
 }
 
-const stem = (path:string)=>posix.basename(path,posix.extname(path))
 function modules(file:File) {
   return new Set(file.sites.flatMap(p=>p.module ?? []))
 }

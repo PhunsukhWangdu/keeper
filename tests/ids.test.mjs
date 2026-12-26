@@ -414,3 +414,32 @@ test('daily restores a clipped line from its snapshot, eval never adds unseen wh
     }
   }
 })
+
+test('backtrack exposes how the delivered value was produced without changing the draft or its evidence', t=>{
+  const {review,base,write,commit,cli}=project(t,'def fee(n): return n\n')
+  write('def fee(n):\n    total = n\n    if n > 0:\n        total -= 1\n    return total\n\ndef invoice(count):\n    due = fee(count)\n    return due\n')
+  const {id,packet}=review('--base',base,'--head',commit(),'--mode','eval','--lesson','scope:chain')
+  const after=packet.changes[0].versions.find(v=>v.side==='after')
+  const ids=after.text.split('\n').map(row=>row.split(' ')[0])
+  const draft={requestId:id,findings:[finding([ids[8]])],limitations:[]}
+  const before=cli(['report',id])
+  const check=['preflight',id]
+  const normal=JSON.parse(cli(check,draft))
+  const {backtrack,...rest}=JSON.parse(cli([...check,'--backtrack'],draft))
+  assert.deepEqual(rest,normal)
+  const at=line=>backtrack.links.find(link=>link.at===ids[line-1])
+  assert.ok(at(9).from.includes(ids[7]))
+  assert.ok(at(8).call.includes(ids[4]))
+  assert.ok(at(5).from.includes(ids[3]))
+  assert.ok(at(4).when.includes(ids[2]))
+  for(const edge of backtrack.links) for(const ref of Object.values(edge).flat()) assert.ok(ids.includes(ref))
+  const task=[...check,'--format','prompt']
+  const full=cli([...task,'--backtrack'],draft)
+  assert.ok(full.includes(JSON.stringify(backtrack)))
+  assert.ok(Buffer.byteLength(full)-Buffer.byteLength(cli(task,draft))<=4096)
+  cli([...check,'--backtrack','--isolate','0'],draft,1)
+  assert.equal(cli(['report',id]),before)
+  const result=JSON.parse(cli(['answer',id],draft))
+  assert.equal(result.findings[0].refs.length,1)
+  assert.equal(result.findings[0].verdict,'question')
+})

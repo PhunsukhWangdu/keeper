@@ -16,20 +16,27 @@ export function language(path: string) {
 
 // Keep only the comparison key. A module specifier can itself be a
 // program (data URI) or contain private query parameters.
-function moduleName(specifier:string|undefined, python:boolean) {
+export const moduleStem=(path:string)=>posix.basename(path,posix.extname(path))
+
+export function moduleName(specifier:string|undefined, python:boolean) {
   if (!specifier || !/^[\p{L}\p{N}_@./-]+$/u.test(specifier)) return
-  const name = python ? specifier.split('.').at(-1) : posix.basename(specifier,posix.extname(specifier))
+  const name = python ? specifier.split('.').at(-1) : moduleStem(specifier)
   if (name && name.length<=128) return name
 }
 
-// One-hop candidates only. Matching a name is not proof of symbol identity.
-export function sites(lang: string, text: string, detail=false): Site[] {
+export function syntax(lang:string,text:string) {
   if (lang === 'python' && !registered) {
     registerDynamicLanguage({ python })
     registered = true
   }
   const root = parse(lang, text).root()
   if (root.find({ rule: { kind: 'ERROR' } })) throw new Error('syntax error')
+  return root
+}
+
+// One-hop candidates only. Matching a name is not proof of symbol identity.
+export function sites(lang: string, text: string, detail=false): Site[] {
+  const root=syntax(lang,text)
   const definitions = ['function_definition', 'function_declaration', 'method_definition',
     'variable_declarator', 'class_definition', 'class_declaration']
   const result: Site[] = []

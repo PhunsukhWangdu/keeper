@@ -24,7 +24,7 @@ export function currentFormat(citation:string='line'):Format {
 }
 const formats:Format[] = [
   currentFormat(), currentFormat('quote'), currentFormat('id'),
-  ...['0.13.0','0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
+  ...['0.14.0','0.13.0','0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
   {...currentFormat('line'),version:'0.9.1'}, {...currentFormat('quote'),version:'0.9.1'},
   {...currentFormat('line'),version:'0.9.0'}, {...currentFormat('quote'),version:'0.9.0'},
   {...currentFormat('line'),version:'0.8.0'}, {...currentFormat('quote'),version:'0.8.0'},
@@ -388,7 +388,7 @@ export function check({ evidence, read, format, paths }: ReturnType<typeof resto
   }) : undefined
   const result = { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
   const verbatim=(ref:ReturnType<typeof citation>)=>packet.verbatim(ref,mode==='eval')
-  return {result,claims,verbatim}
+  return {result,claims,verbatim,visibleRows:packet.visibleRows}
 }
 
 // The host supplies the answer. It owns model choice and access to tools.
