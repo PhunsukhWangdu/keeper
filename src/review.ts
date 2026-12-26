@@ -24,7 +24,7 @@ export function currentFormat(citation:string='line'):Format {
 }
 const formats:Format[] = [
   currentFormat(), currentFormat('quote'), currentFormat('id'),
-  ...['0.14.0','0.13.0','0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
+  ...['0.15.0','0.14.0','0.13.0','0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
   {...currentFormat('line'),version:'0.9.1'}, {...currentFormat('quote'),version:'0.9.1'},
   {...currentFormat('line'),version:'0.9.0'}, {...currentFormat('quote'),version:'0.9.0'},
   {...currentFormat('line'),version:'0.8.0'}, {...currentFormat('quote'),version:'0.8.0'},
@@ -309,7 +309,8 @@ export function check({ evidence, read, format, paths }: ReturnType<typeof resto
   // Keep input indices until delivery. Filtering and de-duplication change F numbers.
   const claims:Row[] = []
   const diagnostics:Row[] = []
-  const seen = new Set<string>()
+  const seen = new Map<string,string>()
+  const delivery = new Map<number,string>()
   const findings = items('findings', (item, index) => {
     let inspected:ReturnType<typeof inspect> = {refs:[],invalid:[]}
     try {
@@ -333,18 +334,20 @@ export function check({ evidence, read, format, paths }: ReturnType<typeof resto
         return !prior ? 'unknown' : prior.has(r.quote) ? 'existing' : 'new'
       })
       const origin = deltas.length && deltas.every(d => d === deltas[0]) ? deltas[0] : 'unknown'
-      return { ...statement(finding), refs, verdict: supported && protocol!=='id' && !needsChain(evidence) ? 'risk' : 'question', origin }
+      return {index,finding:{ ...statement(finding), refs, verdict: supported && protocol!=='id' && !needsChain(evidence) ? 'risk' : 'question', origin }}
     } catch (error) {
       diagnostics.push({index,...inspected})
       throw error
     } finally {
       claims.push({index,...inspected})
     }
-  }).filter(f => {
-    const key = findingKey(f)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
+  }).flatMap(({index,finding}) => {
+    const key = findingKey(finding)
+    const id = seen.get(key) ?? 'F'+(seen.size+1)
+    delivery.set(index,id)
+    if (seen.has(key)) return []
+    seen.set(key,id)
+    return [{...finding,id}]
   })
   // Keep usable fields when an observation is only partially backed.
   // Observations never create findings or establish semantic success.
@@ -386,9 +389,9 @@ export function check({ evidence, read, format, paths }: ReturnType<typeof resto
     const state = entries?.some(entry=>entry.refs.length) ? 'partial' : 'unverified'
     return {target,kind:evidence.scopeInput.revisit ? kind : undefined,state,goal:i+1,entries,...value}
   }) : undefined
-  const result = { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
+  const result = { contrast, goals, diagnostics, findings, limitations, errors }
   const verbatim=(ref:ReturnType<typeof citation>)=>packet.verbatim(ref,mode==='eval')
-  return {result,claims,verbatim,visibleRows:packet.visibleRows}
+  return {result,claims,delivery,verbatim,visibleRows:packet.visibleRows}
 }
 
 // The host supplies the answer. It owns model choice and access to tools.

@@ -375,3 +375,47 @@ test('one same-named function in another file does not establish a call', t=>{
   const {backtrack}=JSON.parse(cli(['preflight',id,'--backtrack'],draft))
   assert.ok(!backtrack.links.some(edge=>edge.call))
 })
+
+test('revising retains an entry, checks additions in the original scope and can retract a different claim', t=>{
+  for (const mode of ['eval','daily']) {
+    const {cli,id,finding,outside,draftFile}=review(t,mode)
+    const draft={requestId:id,findings:[{...finding,decision:'wrong context'},finding],limitations:['need to check fee']}
+    const ask=['preflight',id,'--revise']
+    const {revision}=JSON.parse(cli(ask,draft))
+    assert.ok(revision && cli([...ask,'--format','prompt'],draft).includes(revision))
+    const revise=['revise',id,'--draft-file',draftFile]
+    const reply={revision,changes:[{index:1,drop:[],add:[outside],impact:'second delivery'},
+      {index:0,withdraw:'different branch'}],findings:[],limitations:[]}
+    writeFileSync(draftFile,JSON.stringify(draft))
+    const {answer,changes,errors}=JSON.parse(cli(revise,reply))
+    assert.deepEqual(answer.findings,[{...finding,impact:'second delivery',refs:[...finding.refs,outside]}])
+    const update=changes.find(c=>c.index===1)
+    assert.equal(update.retained.length,2)
+    assert.equal(update.added.length,mode==='eval'?0:1)
+    assert.equal(update.delivered,mode==='eval'?null:'F1')
+    assert.equal(changes.find(c=>c.index===0).withdraw,'different branch')
+    const final=JSON.parse(cli(['answer',id],answer,mode==='eval'?1:0))
+    assert.deepEqual(errors,final.errors)
+    assert.equal(final.findings.length,mode==='eval'?0:1)
+    assert.equal(final.status,'incomplete')
+    cli(revise,reply,1)
+  }
+})
+
+test('a revision accounts for each draft claim once and cannot transfer to another draft', t=>{
+  const {cli,id,finding,draftFile}=review(t,'eval')
+  const draft={requestId:id,findings:[finding,finding],limitations:[]}
+  const {revision}=JSON.parse(cli(['preflight',id,'--revise'],draft))
+  const revise=['revise',id,'--draft-file',draftFile]
+  const row={index:0,drop:[],add:[]}
+  const reply={revision,changes:[row,{...row,index:1}],findings:[],limitations:[]}
+  writeFileSync(draftFile,JSON.stringify(draft)+'\n')
+  cli(revise,reply,1)
+  writeFileSync(draftFile,JSON.stringify(draft))
+  for (const changes of [[row],[row,row],[row,{...row,index:2}],[row,{...row,index:1,drop:[2],why:'out of range'}],
+      [row,{...row,index:1,drop:[0]}],[row,{...row,index:1,withdraw:'also editing'}]])
+    cli(revise,{...reply,changes},1)
+  const expanded=JSON.parse(cli(revise,reply))
+  assert.deepEqual(expanded.changes.map(c=>c.delivered),['F1','F1'])
+  assert.equal(JSON.parse(cli(['report',id])).status,'pending')
+})

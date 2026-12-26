@@ -5,6 +5,7 @@ import { open } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { lessonSyntax } from './checks.js'
 import { assessment, verification, openClaim } from './assessment.js'
+import { revise } from './revision.js'
 import { preflight } from './preflight.js'
 import { probe } from './probe.js'
 import { experiment, diagnose, selected } from './experiments.js'
@@ -31,9 +32,10 @@ const usage = `keeper <command> [--repo DIR]
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after] [--format ids]
   review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson ${lessonSyntax}] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
-  preflight RUN [--isolate INDEX | --backtrack] < draft.json
-  preflight RUN --format prompt [--control | [--backtrack] [--critique-file FILE]] < draft.json
+  preflight RUN [--isolate INDEX | [--backtrack] [--revise]] < draft.json
+  preflight RUN --format prompt [--control | [--backtrack] [--critique-file FILE] [--revise]] < draft.json
   preflight RUN --format note --critique-file FILE < draft.json
+  revise RUN --draft-file FILE < changes.json
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   verify RUN --finding F1
@@ -44,6 +46,8 @@ const usage = `keeper <command> [--repo DIR]
   feedback RUN confirmed|false-positive|exception --finding F1 [--note TEXT]
   runs`
 
+const maxResponse=1024 * 1024
+
 async function response(input:Readable=process.stdin, exact=false) {
   // A draft must round-trip byte for byte, including any leading BOM.
   const decoder = new TextDecoder('utf-8', { fatal:exact, ignoreBOM:true })
@@ -52,7 +56,7 @@ async function response(input:Readable=process.stdin, exact=false) {
     let text = ''
     function append(chunk:string) {
       text += chunk
-      if (text.length > 1024 * 1024) throw new Error('response too large')
+      if (text.length > maxResponse) throw new Error('response too large')
     }
     for await (const chunk of input) append(decoder.decode(chunk,{stream:true}))
     append(decoder.decode())
@@ -82,7 +86,7 @@ async function main() {
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
       'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
       'draft-file':{type:'string'}, 'critique-file':{type:'string'}, isolate:{type:'string'},
-      backtrack:{type:'boolean'}, control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
+      revise:{type:'boolean'},backtrack:{type:'boolean'}, control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
       lesson:{type:'string'}, citation:{type:'string'}, goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
@@ -99,7 +103,8 @@ async function main() {
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side','format']],
     ['review', ['lesson','citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
-    ['preflight',['format','backtrack','control','isolate','critique-file']], ['verify',['finding']], ['assess',['finding','reviewer']],
+    ['revise',['draft-file']],
+    ['preflight',['format','revise','backtrack','control','isolate','critique-file']], ['verify',['finding']], ['assess',['finding','reviewer']],
     ['report', ['format']], ['replay', []], ['revisit', ['finding']], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
@@ -139,7 +144,7 @@ async function main() {
   }
 
   if (command==='preflight') {
-    if (values.backtrack && (values.control || values.isolate!==undefined || format==='note')) throw new Error(usage)
+    if ((values.backtrack || values.revise) && (values.control || values.isolate!==undefined || format==='note')) throw new Error(usage)
     if (format==='json') {
       if (values.control || values['critique-file']!==undefined ||
           (values.isolate!==undefined && !/^(0|[1-9][0-9]*)$/.test(values.isolate))) throw new Error(usage)
@@ -171,11 +176,20 @@ async function main() {
     if (command === 'prefer') return console.log(JSON.stringify(store.preferences.prefer(id,kind,note)))
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
-    if (command==='preflight') {
-      const draft=await response(process.stdin,true)
+    if (command==='preflight' || command==='revise') {
+      const path=values['draft-file']
+      if (command==='revise' && path===undefined) throw new Error(usage)
+      const input=await response(process.stdin,true)
       const {request,result}=store.load(id)
       if (result) throw new Error('Already answered. Replay to start a fresh run.')
-      return console.log(preflight(repo,request,store.snapshot(request),draft,format,{
+      const local=store.snapshot(request)
+      if (path!==undefined) {
+        const expanded=revise(request,restore(repo,request,local),await readOriginal(path),input)
+        if (JSON.stringify(expanded.answer).length+1>maxResponse) throw new Error('Expanded response too large')
+        return console.log(JSON.stringify(expanded))
+      }
+      return console.log(preflight(repo,request,local,input,format,{
+        revision:values.revise,
         backtrack:values.backtrack,control:values.control,
         isolate:values.isolate===undefined ? undefined : Number(values.isolate),
         critiques:values['critique-file']===undefined ? undefined : await readOriginal(values['critique-file']),
