@@ -66,6 +66,8 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 柜台确认三张地图，重启后打印队列却排了四张。用 [P8 的双进程样例](docs/p8.md)复现，再用 [RSI 复盘](OPERATIONS.md#判断是否需要多查)核对问题出在哪一步。三份历史审查中，`edits` 和实验性的 `flow` 都把能看到的历史引用从 26 处提高到 48 处，后者多查了一轮也没多找到历史引用。默认保持不变。
 
+**老问题还在，交付算完成了吗？** 试用 `--lesson scope:contrast`，把两种输入代入新旧代码，核对承诺是否兑现，再追究什么时候引入。用 `keeper revisit RUN` 在原快照上请另一位审查者核实疑问。[实际结果](docs/p9.md) · [操作步骤](OPERATIONS.md#核对交付承诺)
+
 ## 当前边界
 
 在审查命令中加 `--goal '恢复任务后不能重复收费'`，可重复指定多个目标。即使零发现，报告也会逐项说明看到了什么、什么仍没核实。
@@ -74,7 +76,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 [跨项目盲测](docs/p6.md) · [上轮结果](docs/p5.md) · [在自己的项目上做对照](OPERATIONS.md#把定位交给-keeper)
 
-- **0.8.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **0.9.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
 - **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)
