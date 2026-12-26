@@ -75,6 +75,50 @@ k rsi log
 
 对照 `result.chain.draft.cited` 与 `result.chain.cited`，自行为同一业务主张配对。查看草稿坏引下标和终稿被过滤的位置。如果补到决定行却丢了原条款，仍然缺证。换项目时仅携带返回的查法和可试用的 preflight 步骤，重新取证。反馈内容、判断依据、草稿和日志都留在原项目一侧。
 
+### 只让复核者看一条发现
+
+当一条发现会影响重要决定时，可以让另一个人或全新模型会话只读这条说法和它引的原行。**别把整个项目或原审查会话交给复核者。** 这一步会多一次逐条复核和一次原作者回查。普通审查不用开启。
+
+给当前 Codex 的提示词可以这样写。
+
+> 保留未提交的完整草稿。对重要发现逐条用 Keeper 的 preflight --isolate 生成复核输入。请独立会话只读 prompt，不继承原对话、打开仓库或使用工具。把每份意见原样接回对应任务。你作为原审查者回查原快照，找出能判定另一种解释是否成立的代码，把决定结果的依据补到原发现。错误说法要撤回，证据不足要说明。不要把意见当证据。核验终稿，只提交一次 answer。告诉我补了什么、还缺什么。
+
+以下沿用开头的 k 函数。把 RUN 换成未回答的请求编号。在项目外的私有目录保留原始 draft.json。例子选草稿 findings 的第一条，编号从 0 起。没有发现就没有可隔离的主张，可回到普通预检。
+
+```bash
+k preflight RUN --isolate 0 < draft.json > packet.json
+node -e 'process.stdout.write(require("./packet.json").prompt)' > reader.txt
+```
+
+只给独立复核者 reader.txt 的内容。将该次调用返回的 JSON 原样保存为 reply.json。每份任务单独保管，禁止用别的回答替换。下面由宿主关联原票据，复核者不用抄编号。
+
+```bash
+node - <<'JS' > critiques.json
+const {index,ticket}=require('./packet.json')
+const reply=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(require('node:fs').readFileSync('reply.json')))
+console.log(JSON.stringify([{index,ticket,reply}]))
+JS
+k preflight RUN --format prompt --critique-file critiques.json < draft.json > return.txt
+```
+
+多条时每条使用新会话，把每份文件中的对象放入同一个数组，每个下标最多一次。只传完整、有效的意见。记录缺席和失败，切勿把它们算作同意。把 return.txt 原样交还原审查者，保留任务原先的材料与权限。如果原会话仍持有完整原任务、同一份草稿和预检结果，可将上面的 --format prompt 换成 --format note，只回传复核意见、请求编号和草稿摘要。上下文不足时用完整提示。daily 可用 show 查同一快照，eval 不能看包外。检查新引用后再交付。
+
+```bash
+k preflight RUN < final.json
+k answer RUN --model '实际使用的模型' < final.json
+```
+
+正式结论照常走[独立复核](#用编号引用和独立复核)。请未参与草稿复核的评判者阅读 verify 生成的材料。这里用新的票据和裁决，不能把 reply.json 交给 assess。
+
+事后用实际行为核对并登记反馈。按[证据链示例](#把一条发现追到用户结果)准备 incident.json，加入 `"draftIndex": 0`。草稿下标从 0 起，反馈序号 feedback 从 1 起。要比较补引与失引，请选择指明终稿 F 编号的反馈，核实确为同一主张。选 missed 时没有对应的终稿行，gained 和 lost 都为 null。保留当时的原稿和意见文件。
+
+```bash
+k rsi learn RUN --draft-file draft.json --critique-file critiques.json < incident.json
+k rsi log
+```
+
+在另一个项目只试用返回的通用查法，按新项目自己的要求和证据重新审查。把 lesson 传给 review 的 --lesson。trial 为 isolate 时可以再做一次上述隔离复核。focus 列出旧草稿未覆盖的证据环节，供原审查者参考，不要塞给独立复核者。不要带走原项目代码、意见和答案。[协议与边界](REFERENCE.md#单条隔离复核) · [实际效果](docs/p14.md)
+
 ### 核对交付承诺
 
 把明确承诺写进 `--intent` 或 `--goal`，不要预填故障答案。以下示例在已有提交和工作区改动的目标项目上运行。也可以换成 `--base REV --head REV`。有已授权的基线契约时另加 `--contract 相对路径`。
@@ -156,7 +200,7 @@ k rsi diagnose "$run"
 
 复核需要单独的人或会话。只给它 `verify` 的输出。daily 可以只读补查，eval 只能看固定包。没有独立复核就保留待确认。证据不足时，另启 `replay` 做新审查。不要替原答补编号、把复核者新找到的材料算成第一次的命中，或对评测题重试择优。参见[规则与状态](REFERENCE.md#证据编号与独立复核)。
 
-共享项目库的客户端请一起升级到 0.13.0。0.12.0 不支持交付前预检，0.11.0 不认识分组复核，更早的客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与 P11 发布版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
+共享项目库的客户端请一起升级到 0.14.0。0.13.0 不支持单条隔离复核。0.12.0 不支持交付前预检，0.11.0 不认识分组复核，更早的客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与 P11 发布版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
 
 ### 把一条发现追到用户结果
 

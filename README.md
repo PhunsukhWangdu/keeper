@@ -85,6 +85,8 @@ Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with
 
 [Cross-project results](docs/p6.md) · [Previous evaluation](docs/p5.md) · [Run your own comparison](OPERATIONS.md#把定位交给-keeper)
 
+**Can someone follow the claim from its citations alone?** Give a fresh reader [one finding and its verified lines](OPERATIONS.md#只让复核者看一条发现). Return any objections to the original reviewer to check on the same snapshot. This optional step costs an extra review per claim. [Results and limits](docs/p14.md).
+
 ## Can another project use a lesson?
 
 Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare what the next reader sees after interruptions before and after a write. `rsi learn` checks the evidence for a missed issue locally. Only the investigation method needs to travel. The [pilot](docs/p7.md) retained one more serious issue and introduced a false alarm. This remains opt-in.
@@ -99,7 +101,7 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Does the evidence reach the user?** A saved order can lose a choice, but that alone cannot prove the printer made an extra label. Try [`--lesson scope:chain`](OPERATIONS.md#把一条发现追到用户结果) to trace one input from the requirement through the deciding operation to the output. When a reviewer flags a missing link, investigate it on the same frozen snapshot. In [four new projects](docs/p12.md), sufficient evidence rose from zero to two issues. Neither had a complete report. The method stays opt-in.
 
-## Scope of 0.13.0
+## Scope of 0.14.0
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 

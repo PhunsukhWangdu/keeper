@@ -12,6 +12,6 @@ The [English guide](README.md) is now the repository homepage.
 
 [Review a local repository with your existing coding assistant](README.md#review-your-own-work).
 
-## Scope of 0.13.0
+## Scope of 0.14.0
 
-[See supported languages, limitations and upgrade notes](README.md#scope-of-0130).
+[See supported languages, limitations and upgrade notes](README.md#scope-of-0140).

@@ -63,6 +63,8 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 用 `rsi diagnose RUN` 查看每个发现用了哪些初始材料，哪些证据靠补查取得。[如何读懂复盘结果](REFERENCE.md#p50--复盘引用)
 
+**别人只看这一条的引文，能推出同样的结果吗？** [让独立复核者只看这条说法和引文](OPERATIONS.md#只让复核者看一条发现)，把疑问交还原审查者查证。每条会多一次复核，按需使用。[实测和限制](docs/p14.md)
+
 ## 让一次漏报帮助下一个项目
 
 试用 `--lesson lifecycle:interrupt:trace`，从改动入口多查一层，对比写入前后分别中断，下次读取有什么不同。用 `rsi learn` 在原项目核对一次漏报，只把查法带到新项目。[首轮盲测](docs/p7.md)多保留了一条严重发现，也多了一条误报，默认不启用。[复盘操作](OPERATIONS.md#让一次漏报帮助另一个项目)
@@ -85,7 +87,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 [跨项目盲测](docs/p6.md) · [上轮结果](docs/p5.md) · [在自己的项目上做对照](OPERATIONS.md#把定位交给-keeper)
 
-- **0.13.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **0.14.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
 - **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)
