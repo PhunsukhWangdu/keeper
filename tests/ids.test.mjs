@@ -107,6 +107,9 @@ test('daily supplemental IDs resolve frozen files after edits and cannot enter e
     {requestId,findings:[finding([extra])],limitations:[]})
   assert.match(inspect(daily.id),/invoice = charge/)
   assert.doesNotMatch(inspect(fixed.id),/invoice = charge|charge = 99/)
+  const proof=JSON.parse(cli(['preflight',daily.id],{requestId:daily.id,
+    findings:[finding([shown]),finding([visible])],limitations:[]}))
+  assert.deepEqual(proof.claims.map(c=>proof.lines[c.selected[0]][0]),[shown,visible])
   // Seeing the same source through two different entry points is one finding.
   const report = JSON.parse(cli(['answer',daily.id],{requestId:daily.id,limitations:[],
     findings:[finding([visible,extra]),finding([shown,extra])]}))

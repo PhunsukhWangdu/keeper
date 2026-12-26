@@ -2,7 +2,8 @@ import { locationKey } from './citations.js'
 import { needsContrast, repeatedGoal, targets } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 
-type Citation = NonNullable<Run['result']>['findings'][number]['refs'][number]
+type Checked = Pick<NonNullable<Run['result']>,'findings'|'diagnostics'|'goals'|'contrast'|'errors'|'limitations'>
+type Citation = Checked['findings'][number]['refs'][number]
 
 // Only attribute observable packet boundaries. A grep hit isn't proof of a
 // relationship, and a quoted line outside a snippet isn't a missed finding.
@@ -80,7 +81,7 @@ export function citationDiagnostics({request, result, feedback}: Run & { feedbac
 }
 
 // Keep scope and usage counts on the same set of verified references.
-export function* observations(result:Run['result']) {
+export function* observations(result:Checked|null) {
   for (const g of result?.goals ?? []) {
     const label=(g.kind ?? 'goal')+' '+g.goal
     if (g.entries) {
@@ -94,18 +95,26 @@ export function* observations(result:Run['result']) {
   if (result?.contrast) yield {label:'contrast',refs:result.contrast.refs,text:result.contrast.after}
 }
 
-export function* groups(result:Run['result']) {
+export function* groups(result:Checked|null) {
   for (const f of result?.findings ?? []) yield {label:f.id,refs:f.refs}
   for (const d of result?.diagnostics ?? []) yield {label:'filtered['+d.index+']',refs:d.refs}
   yield* observations(result)
 }
 
+export function openTargets({evidence}:Run['request'],result:Checked|null) {
+  return targets(evidence.scopeInput).flatMap(({kind},i)=>
+    result?.goals?.[i]?.state==='cited' ? [] : [{kind,goal:i+1}])
+}
+
 // Preserve the recorded verdict. Older flow runs didn't persist whether
 // overlapping excerpts were fully covered, so don't infer it from a flag.
-export function progress({request:{evidence},result}:Run) {
+export function progress({request,result}:{
+  request:Run['request'];result:(Checked & {bound:boolean;partial?:boolean})|null
+}) {
+  const {evidence}=request
   const partial = result?.partial ?? (evidence.scopeInput.method==='flow' ? null :
     evidence.related.some(r=>r.excerpt.clipped))
-  const open = targets(evidence.scopeInput).filter((_,i)=>result?.goals?.[i]?.state!=='cited')
+  const open = openTargets(request,result)
   let verified=0, outside=0
   for (const {refs} of groups(result)) {
     verified+=refs.length

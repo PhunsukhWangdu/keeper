@@ -226,3 +226,17 @@ test('a host draft and a confirmed delivery can be compared without pooling evid
   assert.deepEqual(chain.draft.invalid.map(x=>[x.finding,x.index]),[[0,2]])
   assert.equal(cli(['report',id]),before)
 })
+
+test('a bound draft with no format errors can still omit requested work', t=>{
+  const {cli,id}=review(t,'eval','--goal','first bill','--goal','retry')
+  const draft={requestId:id,findings:[],limitations:[],goals:[]}
+  const proof=JSON.parse(cli(['preflight',id],draft))
+  const task=cli(['preflight',id,'--format','prompt'],draft)
+  const report=JSON.parse(cli(['answer',id],draft))
+  assert.deepEqual(report.errors,[])
+  assert.equal(report.status,'incomplete')
+  assert.equal(report.progress.uncheckedGoals,2)
+  assert.equal(report.progress.partial,true)
+  assert.deepEqual(proof.progress,report.progress)
+  assert.match(task,/"unresolved":\["goal 1","goal 2"\]/)
+})
