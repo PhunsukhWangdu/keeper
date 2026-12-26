@@ -33,6 +33,7 @@ const usage = `keeper <command> [--repo DIR]
   review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson ${lessonSyntax}] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   preflight RUN [--isolate INDEX] < draft.json
   preflight RUN --format prompt [--control | --critique-file FILE] < draft.json
+  preflight RUN --format note --critique-file FILE < draft.json
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   verify RUN --finding F1
@@ -141,6 +142,8 @@ async function main() {
     if (format==='json') {
       if (values.control || values['critique-file']!==undefined ||
           (values.isolate!==undefined && !/^(0|[1-9][0-9]*)$/.test(values.isolate))) throw new Error(usage)
+    } else if (format==='note') {
+      if (values['critique-file']===undefined || values.control || values.isolate!==undefined) throw new Error(usage)
     } else if (format!=='prompt' || values.isolate!==undefined ||
         (values.control && values['critique-file']!==undefined)) throw new Error(usage)
   } else if (command==='show' ? values.format!==undefined && format!=='ids' : !['json', 'markdown'].includes(format)) throw new Error(usage)
