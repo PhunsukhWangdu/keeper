@@ -10,8 +10,12 @@ type Row=Check['claims'][number]
 
 // A revision is a different message from an answer. Its key names both the
 // pending request and this exact draft, including whitespace and row order.
-export function revisionKey(request:Request,raw:string) {
-  return 'R'+createHash('sha256').update(JSON.stringify([request.id,request.digest,raw])).digest('hex').slice(0,32)
+export function revisionSource(request:Request,raw:string) {
+  const draft=bind(request,raw)
+  const rows=draft.findings
+  if (!Array.isArray(rows)) throw new Error('Revision needs a draft findings array. Use ordinary preflight to inspect this draft.')
+  const key='R'+createHash('sha256').update(JSON.stringify([request.id,request.digest,raw])).digest('hex').slice(0,32)
+  return {draft,rows,key}
 }
 
 export function instructions(key:string) {
@@ -65,13 +69,12 @@ function difference(before?:Row,after?:Row) {
 
 // No storage or inference here. Only the normal answer path can commit.
 export function revise(request:Request,context:ReturnType<typeof restore>,raw:string,reply:string) {
-  const draft=bind(request,raw)
+  const {draft,rows,key}=revisionSource(request,raw)
   const proposed=fields(message(reply),['revision','changes','findings','limitations','goals','contrast'])
-  if (revisionKey(request,raw)!==proposed.revision) throw new Error('Revision does not match this request and draft')
+  if (key!==proposed.revision) throw new Error('Revision does not match this request and draft')
   const {changes,findings,limitations,goals,contrast}=proposed
-  const rows=draft.findings
-  if (!Array.isArray(rows) || !Array.isArray(changes) || !Array.isArray(findings) || !Array.isArray(limitations))
-    throw new Error('Expected draft findings, changes, new findings and limitations arrays')
+  if (!Array.isArray(changes) || !Array.isArray(findings) || !Array.isArray(limitations))
+    throw new Error('Expected changes, new findings and limitations arrays')
   const edits=new Map<number,RecordValue>()
   for (const item of changes) {
     const change=fields(item,item?.withdraw!==undefined ? ['index','withdraw'] :

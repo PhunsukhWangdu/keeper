@@ -404,6 +404,16 @@ test('revising retains an entry, checks additions in the original scope and can 
 
 test('a revision accounts for each draft claim once and cannot transfer to another draft', t=>{
   const {cli,id,finding,draftFile}=review(t,'eval')
+  const empty={requestId:id,limitations:[],findings:[]}
+  const ask=['preflight',id,'--revise']
+  cli(ask,{...empty,findings:null},1)
+  cli([...ask,'--format','prompt'],{...empty,findings:undefined},1)
+  assert.ok(JSON.parse(cli(['preflight',id],{...empty,findings:null})).errors.length)
+  const ticket=JSON.parse(cli(ask,empty)).revision
+  writeFileSync(draftFile,JSON.stringify(empty))
+  const added=JSON.parse(cli(['revise',id,'--draft-file',draftFile],
+    {revision:ticket,changes:[],findings:[finding],limitations:[]}))
+  assert.equal(added.changes[0].delivered,'F1')
   const draft={requestId:id,findings:[finding,finding],limitations:[]}
   const {revision}=JSON.parse(cli(['preflight',id,'--revise'],draft))
   const revise=['revise',id,'--draft-file',draftFile]

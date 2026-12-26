@@ -1,5 +1,5 @@
 import { backtrack } from './backtrack.js'
-import { compare, instructions, revisionKey } from './revision.js'
+import { compare, instructions, revisionSource } from './revision.js'
 import { isolation } from './critique.js'
 import { sourceFor } from './chain.js'
 import { distinctPositions, locationKey } from './citations.js'
@@ -48,11 +48,12 @@ type Options={
 
 export function preflight(repo:string,request:Request,local:Local|undefined,raw:string,format:string,
     {control,isolate,critiques,backtrack:trace,revision,comparison}:Options) {
-  const draft=bind(request,raw)
+  const source=revision ? revisionSource(request,raw) : undefined
+  const draft=source?.draft ?? bind(request,raw)
   const context=restore(repo,request,local)
   const {evidence,read}=context
   const checked=control ? undefined : check(context,request.mode,draft)
-  const key=revision ? revisionKey(request,raw) : undefined
+  const key=source?.key
   let questions=''
   if (checked && (isolate!==undefined || critiques!==undefined)) {
     const reader=isolation(request,raw,draft,checked)
