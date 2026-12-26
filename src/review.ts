@@ -57,7 +57,7 @@ export function targets(scope:Scope) {
 // support investigation, but it no longer identifies one original claim.
 export const repeatedGoal = 'repeated goal'
 
-function material(evidence:Evidence, mode:Mode, format:Format, read?:Context['read']) {
+export function material(evidence:Evidence, mode:Mode, format:Format, read?:Context['read']) {
   const { range, trace, local, ...packet } = evidence
   const { task, history, ...fixed } = packet.scopeInput
   if (!format.includeStrategy) delete fixed.strategy
@@ -228,6 +228,12 @@ export function findingKey(f: { decision:string; scenario:string; impact:string;
   return JSON.stringify([f.decision, f.scenario, f.impact, [...new Set(locations)].sort()])
 }
 
+// A necessary shape for a contractual risk, never proof of relevance.
+export function hasBasis(refs:{side:Side;path:string}[],contract?:string) {
+  return refs.some(ref=>ref.side==='before' && ref.path===contract) &&
+    refs.some(ref=>ref.path!==contract)
+}
+
 // Model output is untrusted. A matching quote verifies only a location, never a conclusion.
 function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mode: Mode, answer: Record<string, unknown>) {
   const packet = citations(read).index(windows(evidence))
@@ -284,8 +290,7 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
       if (!refs.length) throw new Error('missing citation')
       // A citation is necessary for a risk, but relevance still needs human review.
       const contract = evidence.contract?.path
-      const supported = refs.some(ref => ref.side === 'before' && ref.path === contract)
-        && refs.some(ref => ref.path !== contract)
+      const supported = hasBasis(refs,contract)
       const deltas = refs.filter(r => r.path !== contract).map(r => {
         if (r.side !== 'after') return 'unknown'
         const change = evidence.changes.find(c => c.path === r.path)

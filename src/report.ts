@@ -1,10 +1,10 @@
 import { repeatedGoal, targets } from './review.js'
 import { progress } from './diagnosis.js'
-import type { Run, FeedbackRow } from './store.js'
+import type { Report } from './store.js'
 
-export function report({ request, result, feedback }: Run & {feedback:FeedbackRow[]}, format = 'json') {
+export function report({ request, result, feedback,verification }: Report, format = 'json') {
   const summary = progress({request,result})
-  const data = { ...request, status: 'pending', ...result, feedback, progress:summary }
+  const data = { ...request, status: 'pending', ...result, feedback, verification, progress:summary }
   if (format === 'json') return JSON.stringify(data, null, 2)
   const { evidence, mode, id, version, digest, createdAt } = request
   const { range, contract, gaps, changes, related } = evidence
@@ -27,10 +27,19 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     if (summary.partial===null) lines.push('没有可核实的最终截取状态。')
     if (summary.outside) lines.push(`各项记录共 ${summary.outside} 次包外快照引用通过核验。`)
     if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
+    if (verification?.length) lines.push('','引用核验只确认位置。独立复核意见单列，不改变原答完成状态。')
     for (const f of result.findings) {
-      lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · 引用文本 ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
+      const check=verification?.find(v=>v.finding===f.id)
+      const title=check ? ({pending:'待独立复核',unknown:'依据不足',refuted:'复核反驳',supported:'复核支持',disputed:'复核有分歧',damaged:'复核记录损坏'} as const)[check.state]
+        : f.verdict === 'risk' ? '风险' : '待确认'
+      lines.push('', `## ${f.id} · ${title} · 引用文本 ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
       literal([f.decision, '触发条件　' + f.scenario, '影响　' + f.impact,
-        ...f.refs.map(r => `${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))
+        ...f.refs.map((r,i) => `${check ? ('id' in r ? r.id : 'R'+(i+1))+' ' : ''}${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))
+      for (const item of check?.records ?? []) {
+        if ('state' in item) continue
+        literal([`复核　${item.reviewer} · ${item.outcome}　${item.refs.join(' ')}`,
+          '依据　'+item.reason,'反例　'+item.counterexample].join('\n'))
+      }
     }
     for (const d of result.diagnostics) {
       literal([`未采纳原答发现 ${d.index+1}`,

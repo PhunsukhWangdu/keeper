@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { assessment, verification } from './assessment.js'
 import { probe } from './probe.js'
 import { experiment, diagnose, selected } from './experiments.js'
 import { audit } from './tasks.js'
@@ -28,6 +29,8 @@ const usage = `keeper <command> [--repo DIR]
   review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson CHECK:interrupt|boundary|contrast[:trace]] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
+  verify RUN --finding F1
+  assess RUN --finding F1 --reviewer NAME < assessment.json
   replay RUN
   revisit RUN
   feedback RUN missed --note TEXT
@@ -60,7 +63,7 @@ async function main() {
       lesson:{type:'string'}, citation:{type:'string'}, goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
-      finding: { type: 'string' }, note: { type: 'string' },
+      reviewer:{ type:'string' }, finding: { type: 'string' }, note: { type: 'string' },
     },
   })
   if (values.help) return console.log(usage)
@@ -73,6 +76,7 @@ async function main() {
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side','format']],
     ['review', ['lesson','citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
+    ['verify',['finding']], ['assess',['finding','reviewer']],
     ['report', ['format']], ['replay', []], ['revisit', []], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
@@ -126,6 +130,14 @@ async function main() {
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
     const run = store.load(id)
+    if (command==='verify' || command==='assess') {
+      if (!finding) throw new Error(usage)
+      const task=verification(repo,run,store.snapshot(run.request),finding)
+      if (command==='verify') return console.log(task.prompt)
+      if (!values.reviewer?.trim()) throw new Error('Expected --reviewer')
+      store.assess(id,assessment(task,values.reviewer,JSON.parse(await response())))
+      return console.log(JSON.stringify(store.withFeedback(run).verification?.find(v=>v.finding===finding),null,2))
+    }
     if (command === 'observations') {
       const records = store.observations(id)
       if (records.some(value=>value.state==='damaged')) process.exitCode = 1

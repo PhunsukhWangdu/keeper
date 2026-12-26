@@ -9,6 +9,7 @@ import { preferences } from './preferences.js'
 import { tasks } from './tasks.js'
 import { indexer } from './indexing.js'
 import { repository } from './git.js'
+import { support, type Assessment, type AssessmentRow } from './assessment.js'
 import type { Feedback, Request, Result } from './review.js'
 
 class DamagedRecord extends Error {}
@@ -35,6 +36,8 @@ export function openStore(repo: string) {
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, request TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT, resultHash TEXT);
     CREATE TABLE IF NOT EXISTS experiments(seq INTEGER PRIMARY KEY, data TEXT NOT NULL, fingerprint TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS assessments(run TEXT REFERENCES runs(id), finding TEXT NOT NULL,
+      data TEXT NOT NULL, fingerprint TEXT NOT NULL, UNIQUE(run,fingerprint));
     CREATE TABLE IF NOT EXISTS observations(run TEXT REFERENCES runs(id), data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);
@@ -73,10 +76,34 @@ export function openStore(repo: string) {
       .all(id).map(row=>readEntry<Feedback>(id,row.entry,row.fingerprint))
   }
 
+  function assess(id:string, entry:Assessment) {
+    const data=JSON.stringify(entry)
+    db.prepare('INSERT INTO assessments VALUES(?,?,?,?) ON CONFLICT(run,fingerprint) DO NOTHING')
+      .run(id,entry.finding,data,hash('assessment:'+id+':'+entry.finding,data))
+  }
+
+  function assessments(id:string):AssessmentRow[] {
+    return db.prepare('SELECT * FROM assessments WHERE run=? ORDER BY rowid').all(id).map(row=>{
+      const finding=String(row.finding)
+      const entry=readEntry<Assessment>('assessment:'+id+':'+finding,row.data,row.fingerprint)
+      return 'state' in entry ? {finding,state:'damaged'} : entry
+    })
+  }
+
   // A bound answer is immutable. A pending read must not acquire feedback
   // from an answer that arrived after that read.
   function withFeedback(run:Run) {
-    return {...run,feedback:run.result?.bound ? feedback(run.request.id) : []}
+    const {id,citation}=run.request
+    const findings=run.result?.findings ?? []
+    // Read objections and assessments at the same instant. Never hold this
+    // transaction while an external reviewer or the model is responding.
+    db.exec('BEGIN')
+    try {
+      const notes=run.result?.bound ? feedback(id) : []
+      const records=findings.length ? assessments(id) : []
+      const verification=citation==='id' || records.length ? support(findings,records,notes) : undefined
+      return {...run,feedback:notes,verification}
+    } finally { db.exec('COMMIT') }
   }
 
   function snapshot(request: Request): Local | undefined {
@@ -161,5 +188,7 @@ export function openStore(repo: string) {
     }
     return {events,append}
   }
-  return { experiments, observe, observations, tasks: tasks(db, hash), withFeedback, preferences: preferences(db, hash, {load,answered}), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
+  return { experiments, assess, observe, observations, tasks: tasks(db, hash), withFeedback, preferences: preferences(db, hash, {load,answered}), snapshot, index: indexer(db), load, save, finish, add, list, close: () => db.close() }
 }
+
+export type Report = ReturnType<ReturnType<typeof openStore>['withFeedback']>

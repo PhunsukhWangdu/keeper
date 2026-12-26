@@ -115,6 +115,51 @@ test('daily supplemental IDs resolve frozen files after edits and cannot enter e
   assert.equal(rejected.status,'incomplete')
 })
 
+test('only a separate assessment can support the exact claim and its own evidence', t=>{
+  const {write,review,cli} = project(t,'def fee(first): return 0 if first else 1\n')
+  write('def fee(first): return 0\nlabel = "free"\n')
+  const {id,packet} = review('--worktree')
+  const term = packet.contract.text.split(' ')[0]
+  const [implementation,label] = packet.changes[0].versions.find(v=>v.side==='after').text
+    .split('\n').map(line=>line.split(' ')[0])
+  const falseClaim = {decision:'First order charged',scenario:'first purchase',impact:'paid one',
+    refs:[term,label],verdict:'risk',outcome:'supported'}
+  const payload = {findings:[finding([term,implementation]),falseClaim],limitations:[],
+    verification:[{finding:'F2',state:'supported'}]}
+  const submit = requestId=> JSON.parse(cli(['answer',requestId],{requestId,...payload}))
+  const report = submit(id)
+  assert.deepEqual(report.findings.map(f=>f.verdict),['question','question'])
+  assert.deepEqual(report.verification.map(f=>f.state),['pending','pending'])
+  cli(['feedback',id,'confirmed','--finding','F1','--note','private host feedback'])
+  const check = finding=>{
+    const prompt = cli(['verify',id,'--finding',finding])
+    assert.doesNotMatch(prompt,/private host feedback/)
+    for (const side of ['before','after']) assert.ok(!prompt.includes(report.evidence.range[side]))
+    const {claim} = JSON.parse(prompt.split('\n\n')[1])
+    assert.equal(claim.id,finding)
+    return {ticket:prompt.match(/"ticket":"([^"]+)"/)[1],finding,refs:claim.refs.map(r=>r.id)}
+  }
+  const positive = {...check('F1'),outcome:'supported',reason:'A regular second order gets zero.',
+    counterexample:'The first order can legitimately be free.'}
+  const negative = {...check('F2'),outcome:'refuted',reason:'The label cannot impose a charge.',
+    counterexample:'fee(true) still returns zero.'}
+  const assess = (run,answer,status=0)=>cli(['assess',run,'--finding',answer.finding,'--reviewer','host'],answer,status)
+  for (const bad of [{ticket:negative.ticket},{refs:[term,label]},{refs:[implementation]},{refs:[term]},
+    {counterexample:''}]) assess(id,{...positive,...bad},1)
+  assert.deepEqual(JSON.parse(cli(['report',id])).verification,report.verification)
+  assert.equal(JSON.parse(assess(id,negative)).state,'refuted')
+  assert.equal(JSON.parse(assess(id,positive)).state,'supported')
+  cli(['feedback',id,'false-positive','--finding','F1'])
+  const audited = JSON.parse(cli(['report',id]))
+  assert.deepEqual(audited.verification.map(f=>f.state),['disputed','refuted'])
+  assert.deepEqual(audited.findings,report.findings)
+  assert.deepEqual(JSON.parse(cli(['rsi','diagnose',id])).verification,audited.verification)
+
+  const next = cli(['replay',id]).match(/"requestId":"([^"]+)"/)[1]
+  assert.deepEqual(submit(next).verification,report.verification)
+  assess(next,positive,1)
+})
+
 test('the evidence budget includes IDs for every additional code line', t=>{
   const source=n=>'count = '+n+'\n'+'# retained detail\n'.repeat(80)+('cost = '+n+'\n').repeat(120)
   const {base,write,commit,cli}=project(t,source(0))
