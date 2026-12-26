@@ -15,7 +15,7 @@ const size = (data:unknown) => Buffer.byteLength(JSON.stringify(data))
 
 // Share only exact whole lines. A clipped last line may be a prefix, so keep
 // it on its own side. Each block names the starting line on every visible side.
-type Block = {before?:number; after?:number; text:string; path?:string}
+export type Block = {before?:number; after?:number; text:string; path?:string}
 
 function blocks(versions:Window[]):Block[] {
   const plain = versions.map(v=>({[v.side]:v.start,text:v.text}))
@@ -67,13 +67,18 @@ function numbered({before,after,path,text}:Block) {
   return {path,[key]:text.split('\n').map((r,i)=>starts.map(n=>n+i).join('/')+' '+r).join('\n')}
 }
 
-export function compact({changes,related,extra}:Packet, labels=false, flow=false) {
-  const render = (b:Block)=>labels ? numbered(b) : b
+// Use the very same segmentation for all rendered protocols. Shared
+// before/after text can have a different address on each side.
+export function compact({changes,related,extra}:Packet, labels=false, flow=false,
+    annotate?:(b:Block,path:string)=>Block) {
+  const render = (b:Block,path:string)=>annotate ? annotate(b,path) : labels ? numbered(b) : b
+  const excerpt=(v:Window)=>render(block(v),v.path)
   return {
-    changes:changes.map(({path,kind,modes,versions})=>({path,kind,modes,blocks:blocks(versions).map(render)})),
-    related:related.map(({via,match,excerpt})=>flow ? {excerpt:block(excerpt)} : {via,match,excerpt:render(block(excerpt))}),
-    extra:extra?.map(v=>render(block(v))),
-    lines:labels ? '每行开头是行号，before/after 列出两侧行号。quote 只复制行号后的原文。'
+    changes:changes.map(({path,kind,modes,versions})=>({path,kind,modes,blocks:blocks(versions).map(b=>render(b,path))})),
+    related:related.map(({via,match,excerpt:v})=>flow ? {excerpt:excerpt(v)} : {via,match,excerpt:excerpt(v)}),
+    extra:extra?.map(excerpt),
+    lines:annotate ? '同一行有两个编号时，斜线左为 before，右为 after。'
+      : labels ? '每行开头是行号，before/after 列出两侧行号。quote 只复制行号后的原文。'
       : '块中 before、after 数字各为该侧起始行。两者都有则原文相同。',
   }
 }

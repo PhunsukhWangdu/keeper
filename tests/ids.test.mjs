@@ -1,0 +1,116 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+function project(t, initial) {
+  const home = mkdtempSync(join(tmpdir(), 'keeper ids-'))
+  t.after(() => rmSync(home, {recursive:true, force:true}))
+  const repo = join(home,'project')
+  const env = {PATH:process.env.PATH, HOME:home, GIT_CONFIG_NOSYSTEM:'1', KEEPER_HOME:join(home,'data')}
+  const git = (...args) => execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.invalid',
+    ...args],{env,encoding:'utf8'}).trim()
+  git('init','-q','--template=',repo)
+  const write = text => writeFileSync(join(repo,'fee.py'), text)
+  const commit = () => {
+    git('-C',repo,'add','.')
+    git('-C',repo,'commit','-qm','fees')
+    return git('-C',repo,'rev-parse','HEAD')
+  }
+  writeFileSync(join(repo,'terms.md'),'Only first and waived orders are free. Other orders cost one.')
+  write(initial)
+  const base = commit()
+  function cli(args, input, status=0) {
+    const r = spawnSync(process.execPath,['dist/cli.js',...args,'--repo',repo],
+      {env,encoding:'utf8',input:JSON.stringify(input)})
+    assert.equal(r.status,status,r.stderr || r.stdout)
+    return r.stdout
+  }
+  function review(...args) {
+    const text = cli(['review','--format','prompt','--contract','terms.md','--citation','id',...args])
+    return {id:text.match(/"requestId":"([^"]+)"/)[1], packet:JSON.parse(text.split('\n\n')[1])}
+  }
+  return {write,commit,base,cli,review}
+}
+
+const finding = refs => ({decision:'Fee omitted',scenario:'second ordinary order',impact:'zero instead of one',refs})
+
+test('ID references distinguish repeated lines and both snapshots even when edits share text', t=>{
+  const common = 'def fee(first, waived):\n    if first:\n        return 0\n    if waived:\n        return 0\n'
+  const {base,write,commit,review,cli} = project(t,common+'    return 1\n')
+  write(common+'    return 0\n')
+  const head = commit()
+  const {id,packet} = review('--base',base,'--head',head,'--method','edits','--goal','charge','--lesson','scope:contrast')
+  const term = packet.contract.text.split(' ')[0]
+  const rows = packet.changes[0].blocks.flatMap(b=>b.text.split('\n'))
+  const [first,waived,last] = rows.filter(line=>line.endsWith('return 0')).map(line=>line.split(' ')[0].split('/'))
+  const prior = rows.find(line=>line.endsWith('return 1')).split(' ')[0]
+  const refs = [term,prior,last[0]]
+  const goals = [{goal:1,observation:'fee dropped',refs:[last[0]],unknown:[]}]
+  const contrast = {pair:'first and waived',expected:'free',before:'free',after:'free',refs:[...first,...waived],unknown:[]}
+  const reply = {requestId:id,findings:[finding(refs)],goals,contrast,limitations:[]}
+  const result = JSON.parse(cli(['answer',id],reply))
+  const [candidate] = result.findings
+  assert.equal(candidate.verdict,'question')
+  assert.deepEqual(candidate.refs.map(r=>[r.snapshot,r.side,r.path,r.line]),[
+    [base,'before','terms.md',1],[base,'before','fee.py',6],[head,'after','fee.py',6],
+  ])
+  assert.equal(result.goals[0].refs[0].quote,'return 0')
+  assert.deepEqual(result.contrast.refs.map(r=>[r.side,r.line]),[['before',3],['after',3],['before',5],['after',5]])
+  const replay = cli(['replay',id])
+  const next = replay.match(/"requestId":"([^"]+)"/)[1]
+  assert.notEqual(next,id)
+  assert.equal(JSON.parse(cli(['answer',next],reply,1)).bound,false)
+  assert.deepEqual(JSON.parse(cli(['answer',next],{...reply,requestId:next})).findings,result.findings)
+})
+
+test('only complete lines carry IDs and an invalid reference cannot borrow evidence from a sibling', t=>{
+  const {write,review,cli} = project(t,'charge = 1\n')
+  write('charge = 0\n\nE0123456789 = 0\n#'+'x'.repeat(4500))
+  const {id,packet} = review('--worktree','--goal','cost','--lesson','scope:contrast')
+  const text = packet.changes[0].versions.find(v=>v.side==='after').text
+  const [line,empty,spoof,partial] = text.split('\n')
+  const valid = line.split(' ')[0]
+  assert.match(empty,/^-/)
+  assert.match(partial,/^- #x+$/)
+  assert.ok(spoof.endsWith(' E0123456789 = 0'))
+  const broken = [valid,'E0123456789',{id:valid,quote:'charge = 1'},'charge = 0','-']
+  const answer = {requestId:id,limitations:[],findings:[finding(broken),finding([valid])],
+    goals:[{goal:1,observation:'free',refs:broken,unknown:[]}],
+    contrast:{pair:'first and next',expected:'0,1',before:'1,1',after:'0,0',refs:broken,unknown:[]}}
+  const r = JSON.parse(cli(['answer',id],answer,1))
+  assert.equal(r.status,'incomplete')
+  assert.deepEqual(r.findings.map(f=>f.refs.map(x=>x.quote)),[['charge = 0']])
+  assert.deepEqual(r.diagnostics[0].invalid.map(e=>e.index),[1,2,3,4])
+  for (const item of [r.diagnostics[0],r.goals[0],r.contrast]) assert.deepEqual(item.refs,r.findings[0].refs)
+  assert.deepEqual([r.goals[0].state,r.contrast.state],['partial','partial'])
+})
+
+test('daily supplemental IDs resolve frozen files after edits and cannot enter eval', t=>{
+  const {write,review,cli} = project(t,'charge = 1\n')
+  write('charge = 0\n'+'# note\n'.repeat(70)+'invoice = charge\n')
+  const daily = review('--worktree','--mode','daily')
+  const fixed = review('--worktree','--mode','eval')
+  assert.doesNotMatch(JSON.stringify(fixed.packet),/invoice = charge/)
+  write('charge = 99\n')
+  const show = run => ['show',run,'--path','fee.py','--format','ids']
+  const rows = cli(show(daily.id)).split('\n')
+  const extra = rows.find(line=>line.endsWith('invoice = charge')).split(' ')[0]
+  const shown = rows[0].split(' ')[0]
+  const visible = daily.packet.changes[0].versions.find(v=>v.side==='after').text.split(' ')[0]
+  assert.match(extra,/^D/)
+  cli(show(fixed.id),undefined,1)
+  // Seeing the same source through two different entry points is one finding.
+  const report = JSON.parse(cli(['answer',daily.id],{requestId:daily.id,limitations:[],
+    findings:[finding([visible,extra]),finding([shown,extra])]}))
+  assert.equal(report.findings.length,1)
+  const [first,ref] = report.findings[0].refs
+  assert.deepEqual([first.source,first.line,first.quote],['packet',1,'charge = 0'])
+  assert.deepEqual([ref.source,ref.snapshot,ref.side,ref.path,ref.line,ref.quote],
+    ['repository',report.evidence.range.after,'after','fee.py',72,'invoice = charge'])
+  const rejected = JSON.parse(cli(['answer',fixed.id],{requestId:fixed.id,limitations:[],findings:[finding([extra])]},1))
+  assert.deepEqual(rejected.findings,[])
+  assert.equal(rejected.status,'incomplete')
+})

@@ -24,8 +24,8 @@ const usage = `keeper <command> [--repo DIR]
   rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
-  show RUN --path FILE [--side before|after]
-  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson CHECK:interrupt|boundary|contrast[:trace]] [--citation quote|line] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  show RUN --path FILE [--side before|after] [--format ids]
+  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson CHECK:interrupt|boundary|contrast[:trace]] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   replay RUN
@@ -71,7 +71,7 @@ async function main() {
     ['rsi', id==='select' ? ['approve'] : []],
     ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
-    ['init', ['head']], ['show',['path','side']],
+    ['init', ['head']], ['show',['path','side','format']],
     ['review', ['lesson','citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
     ['report', ['format']], ['replay', []], ['revisit', []], ['feedback', ['finding', 'note']], ['runs', []],
   ])
@@ -103,15 +103,15 @@ async function main() {
       if (method!==undefined && method!=='context' && method!=='edits' && method!=='numbered' && method!=='flow') throw new Error(usage)
       if (values.goal?.some(goal=>!goal.trim())) throw new Error('Expected a nonempty goal')
       const scope: import('./evidence.js').Scope = {lesson:values.lesson,method,follow:values.follow,goals:values.goal,strategy: values.selected ? selected(store!) : undefined, intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
-      const { evidence } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, store?.index)
+      const { evidence,read } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, store?.index)
       if (!store || format === 'json') return console.log(JSON.stringify({...evidence,citation:protocol.citation}, null, 2))
-      const { request, text } = prepare(evidence, mode, undefined, protocol)
+      const { request, text } = prepare(evidence, mode, undefined, protocol,read)
       store.save(request, local)
       return console.log(text)
     } finally { store?.close() }
   }
 
-  if (!['json', 'markdown'].includes(format)) throw new Error(usage)
+  if (command==='show' ? values.format!==undefined && format!=='ids' : !['json', 'markdown'].includes(format)) throw new Error(usage)
   const store = openStore(repo)
   try {
     if (command === 'rsi') {
@@ -141,7 +141,7 @@ async function main() {
     if (command === 'show') {
       const { path, side = 'after' } = values
       if (!path || (side !== 'after' && side !== 'before')) throw new Error(usage)
-      return process.stdout.write(show(repo,run.request,store.snapshot(run.request),side,path))
+      return process.stdout.write(show(repo,run.request,store.snapshot(run.request),side,path,format==='ids'))
     }
     if (command === 'replay' || command === 'revisit') {
       const local=store.snapshot(run.request)

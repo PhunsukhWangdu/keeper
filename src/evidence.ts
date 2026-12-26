@@ -30,7 +30,18 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   const git = repository(cwd)
   const range = local ? { base: local.base, before: local.base, after: snapshotId(local) } : scope.task && base === 'empty'
     ? {base, before:base, after:git.baseline(head)} : git.range(base, head)
-  const {list, read, gaps} = snapshots(git,range,local)
+  const {list, read:load, gaps} = snapshots(git,range,local)
+  // Snapshot reads recur during window rendering, lookup and verification.
+  // Cache complete sources within this collection only. Failed reads still
+  // contribute gaps at the point where they are observed.
+  const sources=new Map<string,Source>()
+  function read(side:Source['side'],path:string) {
+    const key=side+':'+path
+    if (sources.has(key)) return sources.get(key)
+    const source=load(side,path)
+    if (source) sources.set(key,source)
+    return source
+  }
   const trees = list()
   const paths = new Set([...trees.before.keys(), ...trees.after.keys()])
   const changed = new Set([...paths].filter(path => {
@@ -205,5 +216,9 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     scope: files ? 'Up to two hops. Links are clues.' : followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.
-  return { evidence, read, partial }
+  function* pathsBySide() {
+    for (const side of ['before','after'] as const)
+      for (const path of trees[side].keys()) yield {side,path}
+  }
+  return { evidence, read, partial, paths:pathsBySide }
 }

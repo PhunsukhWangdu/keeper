@@ -1,7 +1,7 @@
 import type { Side, Source } from './snapshots.js'
 import type { Window } from './windows.js'
 
-export type CitationMode = 'line' | 'quote'
+export type CitationMode = 'line' | 'quote' | 'id'
 type Location = {side:Side; path:string; line:number}
 
 // Coverage, eval validation and daily attribution must agree on complete
@@ -57,7 +57,7 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
       return byText
     }
 
-    function resolve(input:Record<string,unknown>, protocol:CitationMode, packetOnly:boolean) {
+    function resolve(input:Record<string,unknown>, protocol:Exclude<CitationMode,'id'>, packetOnly:boolean) {
       const {side,path,line} = input
       if ((side!=='before' && side!=='after') || typeof path!=='string') throw new Error('invalid citation')
       function text(value:unknown) {
@@ -95,11 +95,17 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
         throw new Error('citation does not match snapshot')
       return {...location,quote,visible}
     }
+    function* visibleRows() {
+      for (const {location} of rows.values()) {
+        const quote=exposed(location)
+        if (quote) yield {...location,quote}
+      }
+    }
     return {
-      resolve,
+      resolve,visibleRows,
       positions() {
         const positions = new Map<string,Location>()
-        for (const [id,{location}] of rows) if (exposed(location)) positions.set(id,location)
+        for (const {quote,...location} of visibleRows()) positions.set(key(location),location)
         return positions
       },
     }
