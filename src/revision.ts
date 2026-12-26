@@ -100,7 +100,7 @@ export function revise(request:Request,context:ReturnType<typeof restore>,raw:st
   return {answer,changes:[
     ...plan.map(row=>({...row,...comparisons.claim(row.index,row.output)})),
     ...findings.map((_,i)=>comparisons.claim(null,final.length-findings.length+i)),
-  ],limitations:comparisons.limitations,errors:verified.result.errors,
+  ],limitations:comparisons.limitations,draftErrors:comparisons.draftErrors,errors:verified.result.errors,
     progress:progress({request,result:{...verified.result,bound:true,partial:context.partial}})}
 }
 
@@ -116,5 +116,5 @@ export function compare(initial:Check,verified:Check) {
       ...difference(before,after),invalidBefore:before?.invalid,invalidAfter:after?.invalid}
   }
   const a=new Set(initial.result.limitations),b=new Set(verified.result.limitations)
-  return {claim,limitations:{removed:[...a].filter(s=>!b.has(s)),added:[...b].filter(s=>!a.has(s))}}
+  return {claim,draftErrors:initial.result.errors,limitations:{removed:[...a].filter(s=>!b.has(s)),added:[...b].filter(s=>!a.has(s))}}
 }

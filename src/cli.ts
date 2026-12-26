@@ -34,7 +34,7 @@ const usage = `keeper <command> [--repo DIR]
   show RUN --path FILE [--side before|after] [--format ids]
   review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson ${lessonSyntax}] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   preflight RUN [--isolate INDEX | [--backtrack] [--revise]] < draft.json
-  preflight RUN --draft-file FILE --pair I:J < candidate.json
+  preflight RUN --draft-file FILE --pair I:J [--pair I:J ...] < candidate.json
   preflight RUN --format prompt [--control | [--backtrack] [--critique-file FILE] [--revise]] < draft.json
   preflight RUN --format note --critique-file FILE < draft.json
   revise RUN --draft-file FILE < changes.json
@@ -88,7 +88,7 @@ async function main() {
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
       'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
       'draft-file':{type:'string'}, 'critique-file':{type:'string'}, isolate:{type:'string'},
-      pair:{type:'string'}, revise:{type:'boolean'},backtrack:{type:'boolean'}, control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
+      pair:{type:'string',multiple:true}, revise:{type:'boolean'},backtrack:{type:'boolean'}, control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
       lesson:{type:'string'}, citation:{type:'string'}, goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
@@ -147,7 +147,7 @@ async function main() {
 
   if (command==='preflight') {
     if (values.pair!==undefined || values['draft-file']!==undefined) {
-      if (values['draft-file']===undefined || !/^(0|[1-9][0-9]*):(-|0|[1-9][0-9]*)$/.test(values.pair??'')
+      if (values['draft-file']===undefined || !values.pair?.every(p=>/^(0|[1-9][0-9]*):(-|0|[1-9][0-9]*)$/.test(p))
           || format!=='json' || values.isolate!==undefined || values.revise) throw new Error(usage)
     }
     if ((values.backtrack || values.revise) && (values.control || values.isolate!==undefined || format==='note')) throw new Error(usage)
@@ -197,9 +197,12 @@ async function main() {
         if (JSON.stringify(expanded.answer).length+1>maxResponse) throw new Error('Expanded response too large')
         return console.log(JSON.stringify(expanded))
       }
-      const [index,output]=values.pair?.split(':')??[]
+      const pairs=values.pair?.map(p=>{
+        const [index,output]=p.split(':')
+        return {index:Number(index),output:output==='-' ? null : Number(output)}
+      })
       return console.log(preflight(repo,request,local,input,format,{
-        pair:path===undefined ? undefined : {raw:await readOriginal(path),index:Number(index),output:output==='-' ? null : Number(output)},
+        comparison:path!==undefined && pairs ? {raw:await readOriginal(path),pairs} : undefined,
         revision:values.revise,
         backtrack:values.backtrack,control:values.control,
         isolate:values.isolate===undefined ? undefined : Number(values.isolate),

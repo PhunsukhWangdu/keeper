@@ -43,11 +43,11 @@ type Options={
   isolate?:number
   critiques?:string
   revision?:boolean
-  pair?:{raw:string;index:number;output:number|null}
+  comparison?:{raw:string;pairs:{index:number;output:number|null}[]}
 }
 
 export function preflight(repo:string,request:Request,local:Local|undefined,raw:string,format:string,
-    {control,isolate,critiques,backtrack:trace,revision,pair}:Options) {
+    {control,isolate,critiques,backtrack:trace,revision,comparison}:Options) {
   const draft=bind(request,raw)
   const context=restore(repo,request,local)
   const {evidence,read}=context
@@ -71,9 +71,10 @@ ${JSON.stringify({requestId:request.id,draftSha256:reader.sha256})}${questions}`
   const proof=checked && projection(checked,request)
   if (format==='json' && checked) {
     const result={...checked.result,bound:true,partial:context.partial}
-    const comparison=pair && compare(check(context,request.mode,bind(request,pair.raw)),checked)
+    const diff=comparison && compare(check(context,request.mode,bind(request,comparison.raw)),checked)
     return JSON.stringify({requestId:request.id,progress:progress({request,result}),...proof,backtrack:hints?.table,revision:key,
-      changes:pair && comparison && [comparison.claim(pair.index,pair.output)],limitations:comparison?.limitations},null,2)
+      changes:diff && comparison?.pairs.map(p=>diff.claim(p.index,p.output)),
+      draftErrors:diff?.draftErrors,limitations:diff?.limitations},null,2)
   }
   const task=prompt(evidence,request.mode,request.id,context.format,read)
   const feedback=proof ? '\n'+guidance+'\n核验表 '+JSON.stringify(proof) : ''
