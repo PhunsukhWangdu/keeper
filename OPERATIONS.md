@@ -136,6 +136,27 @@ k review --worktree --mode daily --citation quote --lesson lifecycle:interrupt:t
 
 [查法参数与边界](REFERENCE.md#从漏报提炼查法) · [实测与未解决的问题](docs/p7.md)
 
+### 从原观察复盘
+
+升级前先确认同一项目库的其他客户端可以一起更新。0.9.1 能读旧报告。0.9.0 看不懂新版重号答复的 entries，可能少显示原话和引用，甚至错过待查问题。请勿降级混读。旧记录曾合并的原话和证据无法可靠拆回，可由复核者另交独立引用。
+
+假如目标 2 的原回答已说到用户会多收到账单，但审查者没认定它违反要求，先由独立人员核实触发、用户要求、实际结果及合法反例。确认是漏报后，用 `k feedback RUN missed --note "复现依据"` 登记。下面假设对应反馈编号为 1，请按实际情况替换 RUN 和反馈编号。
+
+```bash
+k rsi learn RUN <<'JSON'
+{
+  "feedback": 1,
+  "observedIn": "goal 2",
+  "check": "ownership",
+  "comparison": "contrast",
+  "basis": "人工入口与批处理对同一笔已确认的订单给出不同账单",
+  "exception": "两个独立订单分别出账是合理的"
+}
+JSON
+```
+
+用 `k rsi log` 检查本地记录。observedIn 指向当时的观察，basis 和 exception 属于本次独立判断。不要把原项目数据放进另一个项目。程序只返回既有的通用查法名。需要补充不同证据时改用 refs，两种来源分开登记。重号时看报告中原回答的位置，例如 `goal 2 row 3` 指原答 goals 数组第 3 项，目标编号为 2。只有该行同时有文字和有效引用才可复用。
+
 ## 改进循环
 
 > 0.4.1 把“预留给独立评测”和“实际测过”分开记录。冻结后立即保护材料，只有测过的严重正例才进入回归。可以用 `npm run fixture:rsi -- /absolute/path/to/4095d5d/dist/cli.js` 加测真实旧客户端，在临时项目复现[跨版本情形](SELF-REVIEW.md)。路径指向另行构建的旧版。

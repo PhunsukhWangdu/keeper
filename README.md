@@ -90,7 +90,9 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Did the change meet its promise?** Try `--lesson scope:contrast` to compare two inputs against the stated outcome and both snapshots. An old defect can still break a delivery promise. With `node dist/cli.js revisit RUN --repo "$project"`, a new daily reviewer can investigate unresolved questions against the original snapshot. [See the evidence and limits](docs/p9.md).
 
-## Scope of 0.9.0
+**Did the reviewer describe the behavior but miss a broken promise?** After independently reproducing a miss, use [the original observation](OPERATIONS.md#从原观察复盘) to check which lines the reviewer cited. Repeated goal numbers keep their own evidence. Upgrade all clients sharing that history together. Older clients can hide evidence and open questions in new records. [What the P10 trials showed](docs/p10.md).
+
+## Scope of 0.9.1
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 

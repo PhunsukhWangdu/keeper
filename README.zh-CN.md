@@ -68,6 +68,8 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 **老问题还在，交付算完成了吗？** 试用 `--lesson scope:contrast`，把两种输入代入新旧代码，核对承诺是否兑现，再追究什么时候引入。用 `node dist/cli.js revisit RUN --repo "$project"` 在原快照上请另一位审查者核实疑问。[实际结果](docs/p9.md) · [操作步骤](OPERATIONS.md#核对交付承诺)
 
+**说出了后果，为什么没报错？** 确认漏报后，可以[从原观察复盘](OPERATIONS.md#从原观察复盘)。同一个目标答了两次，报告分开显示每条原话和它引用的证据。共享同一项目库的客户端请一起升级。[P10 试验记录](docs/p10.md)
+
 ## 当前边界
 
 在审查命令中加 `--goal '恢复任务后不能重复收费'`，可重复指定多个目标。即使零发现，报告也会逐项说明看到了什么、什么仍没核实。
@@ -76,7 +78,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 [跨项目盲测](docs/p6.md) · [上轮结果](docs/p5.md) · [在自己的项目上做对照](OPERATIONS.md#把定位交给-keeper)
 
-- **0.9.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **0.9.1 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
 - **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)
