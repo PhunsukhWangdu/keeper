@@ -39,7 +39,7 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
   }
   function key({side,path,line}:Location) { return side+':'+path+':'+line }
   function index(snippets:Window[]) {
-    const rows = new Map<string,{location:Location; quote:string; clipped:boolean}>()
+    const rows = new Map<string,{location:Location; quote:string; text:string; clipped:boolean}>()
     for (const {side,path,start,end,text,clipped} of snippets) {
       text.split('\n').forEach((value,i)=>{
         const quote = value.trim()
@@ -48,12 +48,22 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
         const id = key(location)
         // An overlapping full line supersedes any truncated prefix.
         if ((rows.get(id)?.quote.length ?? 0)<quote.length)
-          rows.set(id,{location,quote,clipped:clipped && location.line===end})
+          rows.set(id,{location,quote,text:value,clipped:clipped && location.line===end})
       })
     }
     function exposed(location:Location) {
       const row = rows.get(key(location))
       if (row && (!row.clipped || row.quote===original(location))) return row.quote
+    }
+    // Matching ignores outer whitespace. Evidence shown on its own must
+    // retain it. Eval can only quote bytes present in a verified window.
+    function verbatim(ref:Location & {quote:string},packetOnly:boolean) {
+      if (exposed(ref)===ref.quote) return rows.get(key(ref))!.text
+      if (!packetOnly) {
+        const line=file(ref.side,ref.path)[ref.line-1]
+        if (line?.trim()===ref.quote) return line
+      }
+      throw new Error('Cannot restore cited line')
     }
     // Build the reverse lookup once per cited file. The eval namespace is
     // the set of visible locations, never the rest of the repository.
@@ -123,7 +133,7 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
       }
     }
     return {
-      resolve,visibleRows,
+      resolve,visibleRows,verbatim,
       positions() {
         const positions = new Map<string,Location>()
         for (const {quote,...location} of visibleRows()) positions.set(key(location),location)

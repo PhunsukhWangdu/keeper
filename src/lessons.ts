@@ -102,8 +102,9 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   // Recheck, never accept the host's cached diagnosis or align rows by order.
   function compareDraft(raw:string) {
     const answer=bind(request,raw)
-    const {claims,result}=inspect(context,request.mode,answer)
-    const reader=isolation(request,raw,answer,claims)
+    const checked=inspect(context,request.mode,answer)
+    const {claims,result}=checked
+    const reader=isolation(request,raw,answer,checked)
     const rows=[
       ...claims.map(({index,refs})=>({label:'draft['+index+']',refs})),
       ...observations(result),

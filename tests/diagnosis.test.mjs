@@ -322,3 +322,16 @@ test('a critique can be compared with independent evidence even if the final cla
   assert.equal(missed.lost,null)
   assert.equal(cli(['report',id]),before)
 })
+
+test('the isolated reader sees exact indentation from the frozen line, never a normalized quote or an adjacent line', t=>{
+  for (const mode of ['eval','daily']) {
+    const {id,cli,finding}=review(t,mode,'--citation','quote')
+    const row={side:'after',path:'rule.py',quote:'return max(0, n - 1)'}
+    const outside={side:'after',path:'rule.py',quote:'# First delivery includes pickup.'}
+    const draft={requestId:id,findings:[{...finding,refs:[row,outside]}],limitations:[]}
+    const {prompt}=JSON.parse(cli(['preflight',id,'--isolate','0'],draft))
+    assert.ok(prompt.includes('    '+row.quote))
+    assert.equal(prompt.includes(outside.quote),mode==='daily')
+    assert.ok(!prompt.includes('def fee') && !prompt.includes('# note'))
+  }
+})

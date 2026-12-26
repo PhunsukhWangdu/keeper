@@ -43,7 +43,7 @@ export function preflight(repo:string,request:Request,local:Local|undefined,raw:
   const checked=control ? undefined : check(context,request.mode,draft)
   let questions=''
   if (checked && (isolate!==undefined || critiques!==undefined)) {
-    const reader=isolation(request,raw,draft,checked.claims)
+    const reader=isolation(request,raw,draft,checked)
     if (isolate!==undefined) return JSON.stringify(reader.task(isolate))
     const replies=reader.read(critiques!)
     questions=`

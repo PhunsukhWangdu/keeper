@@ -25,13 +25,13 @@ const guide=`独立检查一条说法的证据。只看下方这条说法和它�
 
 // Reconstruct from the original bytes and the same checked rows at handoff
 // and at retrospective time. The host routes replies and keeps the transcript.
-export function isolation(request:Request,raw:string,draft:Record<string,unknown>,claims:ReturnType<typeof check>['claims']) {
+export function isolation(request:Request,raw:string,draft:Record<string,unknown>,{claims,verbatim}:ReturnType<typeof check>) {
   const sha256=createHash('sha256').update(raw).digest('hex')
   function task(index:number) {
     const row=claims[index]
     if (!Number.isSafeInteger(index) || !row || row.index!==index || !Array.isArray(draft.findings))
       throw new Error('Expected a draft finding index starting at 0')
-    const lines=distinctPositions(row.refs).map(r=>[r.side,r.path,r.line,r.quote])
+    const lines=distinctPositions(row.refs).map(r=>[r.side,r.path,r.line,verbatim(r)])
     const claim=statement(draft.findings[index])
     const prompt=guide+'\n'+JSON.stringify({...claim,lines})
     const key=[request.id,request.digest,sha256,index,prompt]

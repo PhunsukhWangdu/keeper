@@ -387,7 +387,8 @@ export function check({ evidence, read, format, paths }: ReturnType<typeof resto
     return {target,kind:evidence.scopeInput.revisit ? kind : undefined,state,goal:i+1,entries,...value}
   }) : undefined
   const result = { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
-  return {result,claims}
+  const verbatim=(ref:ReturnType<typeof citation>)=>packet.verbatim(ref,mode==='eval')
+  return {result,claims,verbatim}
 }
 
 // The host supplies the answer. It owns model choice and access to tools.

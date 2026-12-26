@@ -373,3 +373,18 @@ test('one isolated reader sees only that draft claim and its verified lines, nev
   assert.equal(final.findings[0].decision,second.decision)
   cli([...check,'--isolate','1'],draft,1)
 })
+
+test('moving a statement out of a branch changes what the isolated reader sees', t=>{
+  const {write,review,cli,commit,base}=project(t,'def fee(n): return 0\n')
+  const tasks=['        ','    '].map(indent=>{
+    write('def fee(n):\n    total=0\n    if n:\n        total+=1\n'+indent+'total+=2\n    return total\n')
+    const {id,packet}=review('--base',base,'--head',commit())
+    const text=packet.changes[0].versions.find(v=>v.side==='after').text
+    const refs=text.split('\n').filter(Boolean).map(l=>l.split(' ')[0])
+    const draft={requestId:id,findings:[finding(refs)],limitations:[]}
+    const {prompt}=JSON.parse(cli(['preflight',id,'--isolate','0'],draft))
+    assert.ok(prompt.includes('"'+indent+'total+=2"'))
+    return prompt
+  })
+  assert.notEqual(...tasks)
+})
