@@ -25,7 +25,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     if (summary.uncheckedQuestions) lines.push('尚未核实的追查项 '+summary.uncheckedQuestions+' 项。')
     if (summary.partial) lines.push('关联材料有截取，补查引用仅证明对应行。')
     if (summary.partial===null) lines.push('旧记录未保存最终截取状态。')
-    if (summary.outside) lines.push(`保留的发现中有 ${summary.outside} 次包外快照引用通过核验。`)
+    if (summary.outside) lines.push(`各项记录共 ${summary.outside} 次包外快照引用通过核验。`)
     if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
     for (const f of result.findings) {
       lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · 引用文本 ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)

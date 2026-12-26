@@ -78,22 +78,30 @@ export function citationDiagnostics({request, result, feedback}: Run & { feedbac
   }}
 }
 
+// Keep scope and usage counts on the same set of verified references.
+function* groups(result:Run['result']) {
+  for (const f of result?.findings ?? []) yield {label:f.id,refs:f.refs}
+  for (const d of result?.diagnostics ?? []) yield {label:'filtered['+d.index+']',refs:d.refs}
+  for (const g of result?.goals ?? []) yield {label:'goal '+g.goal,refs:g.refs ?? []}
+  if (result?.contrast) yield {label:'contrast',refs:result.contrast.refs}
+}
+
 // Preserve the recorded verdict. Older flow runs didn't persist whether
 // overlapping excerpts were fully covered, so don't infer it from a flag.
 export function progress({request:{evidence},result}:Run) {
   const partial = result?.partial ?? (evidence.scopeInput.method==='flow' ? null :
     evidence.related.some(r=>r.excerpt.clipped))
   const open = targets(evidence.scopeInput).filter((_,i)=>result?.goals?.[i]?.state!=='cited')
-  const verified = [
-    ...result?.findings ?? [], ...result?.diagnostics ?? [], ...result?.goals ?? [],
-    result?.contrast,
-  ].reduce((n,row)=>n+(row?.refs?.length ?? 0),0)
-  const outside = result?.findings.reduce((n,f)=>n+f.refs.filter(r=>r.source==='repository').length,0)
+  let verified=0, outside=0
+  for (const {refs} of groups(result)) {
+    verified+=refs.length
+    for (const ref of refs) if (ref.source==='repository') outside++
+  }
   return {
     binding:!result ? 'pending' : result.bound ? 'bound' : 'unbound',
     retained:result?.findings.length ?? 0,
     filtered:result?.diagnostics?.length ?? 0,
-    partial, verified, outside:outside ?? 0, gaps:evidence.gaps.length,
+    partial, verified, outside, gaps:evidence.gaps.length,
     errors:result?.errors.length ?? 0, limitations:result?.limitations.length ?? 0,
     uncheckedGoals:open.filter(t=>t.kind==='goal').length,
     uncheckedQuestions:open.filter(t=>t.kind==='question').length,
@@ -107,16 +115,12 @@ export function citationUses(result:Run['result']) {
   type Place = Pick<Citation,'side'|'path'|'line'>
   const uses = new Map<string,Set<string>>()
   const key = (r:Place)=>JSON.stringify([r.side,r.path,r.line])
-  function add(refs:Place[],label:string) {
+  for (const {label,refs} of groups(result)) {
     for (const ref of refs) {
       const id=key(ref)
       if (!uses.has(id)) uses.set(id,new Set())
       uses.get(id)!.add(label)
     }
   }
-  for (const f of result?.findings ?? []) add(f.refs,f.id)
-  for (const d of result?.diagnostics ?? []) add(d.refs,'filtered['+d.index+']')
-  for (const g of result?.goals ?? []) add(g.refs ?? [],'goal '+g.goal)
-  if (result?.contrast) add(result.contrast.refs,'contrast')
   return (ref:Place)=>[...uses.get(key(ref)) ?? []]
 }

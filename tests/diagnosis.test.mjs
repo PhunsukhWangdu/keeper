@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-function review(t, mode) {
+function review(t, mode, ...opts) {
   const dir = mkdtempSync(join(tmpdir(), 'keeper explanation-'))
   t.after(() => rmSync(dir, { recursive:true, force:true }))
   const repo = join(dir,'repo')
@@ -27,7 +27,7 @@ function review(t, mode) {
     assert.equal(reply.status, status, reply.stderr)
     return reply.stdout
   }
-  const prompt = cli(['review','--worktree','--mode',mode,'--format','prompt','--contract','terms.md'])
+  const prompt = cli(['review','--worktree','--mode',mode,'--format','prompt','--contract','terms.md',...opts])
   assert.match(prompt, /def fee/)
   assert.ok(!prompt.includes(end))
   const id = prompt.match(/"requestId":"([^"]+)"/)[1]
@@ -81,4 +81,17 @@ test('eval identifies every rejected reference, keeps valid evidence and leaves 
   assert.ok(markdown.includes('replay ' + id))
   assert.ok(!cli(['replay',id]).includes(id))
   assert.deepEqual(JSON.parse(cli(['report',id])).diagnostics,result.diagnostics)
+})
+
+test('a daily location outside the packet counts equally in a contrast, goal or filtered finding', t=>{
+  const {cli,id,outside,finding}=review(t,'daily','--goal','total','--lesson','scope:contrast')
+  const observed={refs:[outside],unknown:[]}
+  const response={requestId:id,findings:[{...finding,refs:[outside,{}]}],limitations:[],
+    contrast:{pair:'1 or 2',expected:'0 or 1',before:'0 or 1',after:'1 or 2',...observed},
+    goals:[{goal:1,observation:'higher',...observed}]}
+  const report=JSON.parse(cli(['answer',id],response,1))
+  assert.deepEqual(report.findings,[])
+  assert.equal(report.progress.verified,3)
+  assert.equal(report.progress.outside,3)
+  assert.equal(JSON.parse(cli(['rsi','diagnose',id])).progress.outside,3)
 })
