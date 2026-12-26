@@ -7,7 +7,7 @@ import { audit } from './tasks.js'
 import { capture } from './local.js'
 import { repository } from './git.js'
 import { collect } from './evidence.js'
-import { currentFormat, feedback, prepare, replay, review, restore, show } from './review.js'
+import { currentFormat, feedback, prepare, replay, revisit, review, restore, show } from './review.js'
 import { openStore } from './store.js'
 import { report } from './report.js'
 
@@ -29,6 +29,7 @@ const usage = `keeper <command> [--repo DIR]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   replay RUN
+  revisit RUN
   feedback RUN missed --note TEXT
   feedback RUN confirmed|false-positive|exception --finding F1 [--note TEXT]
   runs`
@@ -72,7 +73,7 @@ async function main() {
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side']],
     ['review', ['lesson','citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
-    ['report', ['format']], ['replay', []], ['feedback', ['finding', 'note']], ['runs', []],
+    ['report', ['format']], ['replay', []], ['revisit', []], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
   const count = command === 'rsi' ? (['freeze','models','methods','log'].includes(id) ? 2 : 3) : ['feedback','prefer'].includes(command) ? 3 : ['runs', 'review','init','sample','audit','plan'].includes(command) ? 1 : 2
@@ -142,8 +143,9 @@ async function main() {
       if (!path || (side !== 'after' && side !== 'before')) throw new Error(usage)
       return process.stdout.write(show(repo,run.request,store.snapshot(run.request),side,path))
     }
-    if (command === 'replay') {
-      const next = replay(repo, run.request, store.snapshot(run.request))
+    if (command === 'replay' || command === 'revisit') {
+      const local=store.snapshot(run.request)
+      const next = command==='replay' ? replay(repo,run.request,local) : revisit(repo,run,local)
       store.save(next.request)
       return console.log(next.text)
     }

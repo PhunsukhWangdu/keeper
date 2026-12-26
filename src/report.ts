@@ -1,3 +1,4 @@
+import { targets } from './review.js'
 import { progress } from './diagnosis.js'
 import type { Run, FeedbackRow } from './store.js'
 
@@ -21,6 +22,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     lines.push('', result.bound ? '回答已绑定。' : '本次回答未能绑定，原请求仍等待有效回答。')
     lines.push(`保留 ${summary.retained} 项发现，过滤记录 ${summary.filtered} 项，核验错误 ${summary.errors} 项。`,
       `材料缺口 ${summary.gaps} 项，模型自述限制 ${summary.limitations} 项，未核实完整的目标 ${summary.uncheckedGoals} 项。`)
+    if (summary.uncheckedQuestions) lines.push('尚未核实的追查项 '+summary.uncheckedQuestions+' 项。')
     if (summary.partial) lines.push('关联材料有截取，补查引用仅证明对应行。')
     if (summary.partial===null) lines.push('旧记录未保存最终截取状态。')
     if (summary.outside) lines.push(`保留的发现中有 ${summary.outside} 次包外快照引用通过核验。`)
@@ -52,12 +54,14 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
       ...c.refs.map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
       ...c.unknown.map(s=>'未验证　'+s)].join('\n'))
   }
-  if (evidence.scopeInput.goals) {
-    lines.push('## 业务目标 · 引用原文不能证明行为通过')
-    evidence.scopeInput.goals.forEach((target,i)=>{
+  const revisit=evidence.scopeInput.revisit
+  if (revisit) lines.push('本次追查源于 '+revisit.source+'，上轮未决说法不作为事实。')
+  if (evidence.scopeInput.goals || revisit) {
+    lines.push('## 核验记录 · 引用原文不能证明行为通过')
+    targets(evidence.scopeInput).forEach(({target,kind},i)=>{
       const row = result?.goals?.[i]
       const state = row?.state==='cited' ? '有引用' : row?.state==='partial' ? '仍有缺口' : '未核实'
-      literal([`${i+1} ${target} · ${state}`,row?.observation ?? '',
+      literal([`${i+1} ${kind==='question'?'待核说法':'业务目标'}　${target} · ${state}`,row?.observation ?? '',
         ...(row?.refs ?? []).map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
         ...(row?.unknown ?? []).map(s=>'未验证　'+s)].join('\n'))
     })

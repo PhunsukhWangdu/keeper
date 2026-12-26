@@ -1,4 +1,4 @@
-import { needsContrast } from './review.js'
+import { needsContrast, targets } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 
 type Citation = NonNullable<Run['result']>['findings'][number]['refs'][number]
@@ -83,6 +83,7 @@ export function citationDiagnostics({request, result, feedback}: Run & { feedbac
 export function progress({request:{evidence},result}:Run) {
   const partial = result?.partial ?? (evidence.scopeInput.method==='flow' ? null :
     evidence.related.some(r=>r.excerpt.clipped))
+  const open = targets(evidence.scopeInput).filter((_,i)=>result?.goals?.[i]?.state!=='cited')
   const verified = [
     ...result?.findings ?? [], ...result?.diagnostics ?? [], ...result?.goals ?? [],
     result?.contrast,
@@ -94,7 +95,8 @@ export function progress({request:{evidence},result}:Run) {
     filtered:result?.diagnostics?.length ?? 0,
     partial, verified, outside:outside ?? 0, gaps:evidence.gaps.length,
     errors:result?.errors.length ?? 0, limitations:result?.limitations.length ?? 0,
-    uncheckedGoals:(evidence.scopeInput.goals?.length ?? 0) - (result?.goals?.filter(g=>g.state==='cited').length ?? 0),
+    uncheckedGoals:open.filter(t=>t.kind==='goal').length,
+    uncheckedQuestions:open.filter(t=>t.kind==='question').length,
     contrast:needsContrast(evidence) ? result?.contrast?.state ?? 'unverified' : undefined,
   }
 }
