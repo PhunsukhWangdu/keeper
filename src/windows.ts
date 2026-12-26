@@ -2,6 +2,25 @@ import { diff } from 'node:util'
 import type { Side, Source } from './snapshots.js'
 
 export type Window = Source & { start:number; end:number; clipped:boolean }
+
+const excerptChars=4000
+
+export function excerpt(source: Source, from: number, maxLines: number) {
+  const lines = source.text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  const start = Math.max(1, Math.min(from, lines.length))
+  const text = lines.slice(start - 1, start - 1 + maxLines).join('\n').slice(0, excerptChars)
+  const end = start + text.split('\n').length - 1
+  const clipped = start > 1 || end < lines.length || text.length < lines.join('\n').length
+  return { ...source, start, end, text, clipped }
+}
+
+// A line budget leaves the final line intact. Only a character cut can
+// turn the prefix of an unseen statement into a blank-looking line.
+export function mayEndMidLine(window:Window) {
+  return window.clipped && window.text.length===excerptChars
+}
+
 type Change = {path:string; kind:string; modes?:unknown; versions:Window[]}
 type Link = {via:unknown; match:unknown; excerpt:Window}
 type Packet = { changes:Change[]; related:Link[]; extra?:Window[] }

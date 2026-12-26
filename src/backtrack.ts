@@ -2,7 +2,7 @@ import { locationKey } from './citations.js'
 import { evidenceId } from './identifiers.js'
 import type { check, restore } from './review.js'
 import { relations, type Relations, type Kind, type Link, type Fragment } from './relations.js'
-import { windows, type Window } from './windows.js'
+import { mayEndMidLine, windows, type Window } from './windows.js'
 
 const guide=`
 从用户实际收到的值或动作倒推。先找到交付它的原行，再问此输入下值来自哪项计算、哪个条件决定执行、调用实际返回什么。沿同一输入正向验算，检查提前返回、覆盖和例外。只改一个没引的步骤，若仍能得到相反结果，查清并引用能排除它的最直接原行。去掉不能解释差异的陪衬，保留要求、入口和中间依据。缺证要说明。
@@ -15,7 +15,7 @@ export function backtrack({evidence,format}:ReturnType<typeof restore>,checked:R
   const labels=new Map<string,Label>()
   for (const ref of checked.visibleRows()) if (ref.side==='after')
     labels.set(locationKey(ref),format.citation==='id' ? evidenceId(evidence.range,ref) : [ref.path,ref.line])
-  const cited=new Set(checked.claims.flatMap(c=>c.refs.map(locationKey)).filter(key=>labels.has(key)))
+  const cited=new Set(checked.claims.flatMap(c=>c.refs.filter(r=>r.side==='after').map(locationKey)))
   const views=windows(evidence)
   const {links,partial}=relations(fragments(views,evidence.contract?.path,labels))
   return render(links,partial || views.some(w=>w.side==='after' && w.clipped),cited,labels)
@@ -33,7 +33,7 @@ function* fragments(windows:Window[],contract:string|undefined,labels:Map<string
       const n=w.start+i
       // The whitespace after the last LF can be a prefix of a hidden line.
       // Only a complete blank line or a verified position can close a gap.
-      const blank=!text.trim() && (!w.clipped || i<parts.length-1)
+      const blank=!text.trim() && (i<parts.length-1 || !mayEndMidLine(w))
       if (!blank && !labels.has(locationKey({side:w.side,path:w.path,line:n}))) return
       if (!lines.has(n) || lines.get(n)!.length<text.length) lines.set(n,text)
     })

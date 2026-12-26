@@ -517,3 +517,13 @@ test('an unpacked callable does not refer to an outer definition', t=>{
   assert.ok(!backtrack.links.some(edge=>edge.call))
   assert.equal(backtrack.partial,true)
 })
+
+test('a fully displayed blank line between two excerpts does not hide an assignment', t=>{
+  const source='def bill(n):\n    value = n + 0\n'+'    # explanation\n'.repeat(57)+'\n    return value + 0\n'
+  const {base,write,commit,cli}=project(t,source)
+  write(source.replaceAll('+ 0','+ 1'))
+  const task=cli(['review','--base',base,'--head',commit(),'--method','edits','--format','prompt'])
+  const requestId=task.match(/"requestId":"([^"]+)"/)[1]
+  const {backtrack}=JSON.parse(cli(['preflight',requestId,'--backtrack'],{requestId,findings:[],limitations:[]}))
+  assert.deepEqual(backtrack.links.find(edge=>edge.at[1]===61)?.from,[['fee.py',2]])
+})

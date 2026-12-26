@@ -1,7 +1,7 @@
 import { citations, type CitationMode } from './citations.js'
 import { identifiers } from './identifiers.js'
 import { flow } from './flow.js'
-import { coverageOf, edits, extend, type Hints, type Window } from './windows.js'
+import { excerpt, coverageOf, edits, extend, type Hints, type Window } from './windows.js'
 import { excluded } from './content.js'
 import { snapshots, type Source } from './snapshots.js'
 import { snapshotId, type Local } from './local.js'
@@ -12,16 +12,6 @@ import { repository } from './git.js'
 import { language, sites, type Site } from './symbols.js'
 
 type Point = Omit<Source, 'text'> & Site
-
-function excerpt(source: Source, from: number, maxLines: number) {
-  const lines = source.text.split('\n')
-  if (lines.at(-1) === '') lines.pop()
-  const start = Math.max(1, Math.min(from, lines.length))
-  const text = lines.slice(start - 1, start - 1 + maxLines).join('\n').slice(0, 4000)
-  const end = start + text.split('\n').length - 1
-  const clipped = start > 1 || end < lines.length || text.length < lines.join('\n').length
-  return { ...source, start, end, text, clipped }
-}
 
 export type Scope = { lesson?:string; method?:'context'|'edits'|'numbered'|'flow'; follow?:boolean; goals?:string[]; revisit?:{source?:string; questions:string[]}; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
