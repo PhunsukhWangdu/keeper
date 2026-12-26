@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs'
+import type { Readable } from 'node:stream'
+import { createReadStream, realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { lessonSyntax } from './checks.js'
 import { assessment, verification, openClaim } from './assessment.js'
@@ -22,7 +23,7 @@ const usage = `keeper <command> [--repo DIR]
   probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
   observations RUN
   rsi diagnose RUN | rsi coverage RUN | rsi log
-  rsi learn RUN < incident.json
+  rsi learn RUN [--draft-file FILE] < incident.json
   rsi freeze|models|methods < judge.json
   rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample
@@ -40,11 +41,11 @@ const usage = `keeper <command> [--repo DIR]
   feedback RUN confirmed|false-positive|exception --finding F1 [--note TEXT]
   runs`
 
-async function response() {
-  const timer = setTimeout(() => process.stdin.destroy(new Error('response timed out')), 120_000)
+async function response(input:Readable=process.stdin) {
+  const timer = setTimeout(() => input.destroy(new Error('response timed out')), 120_000)
   try {
     let text = ''
-    for await (const chunk of process.stdin.setEncoding('utf8')) {
+    for await (const chunk of input.setEncoding('utf8')) {
       text += chunk
       if (text.length > 1024 * 1024) throw new Error('response too large')
     }
@@ -62,7 +63,7 @@ async function main() {
       base: { type: 'string' }, head: { type: 'string' }, contract: { type: 'string' },
       mode: { type: 'string' }, format: { type: 'string' }, model: { type: 'string' },
       'allow-run':{type:'boolean'}, image:{type:'string'}, entry:{type:'string'},
-      control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
+      'draft-file':{type:'string'}, control:{type:'boolean'}, approve:{type:'boolean'}, selected:{type:'boolean'},
       lesson:{type:'string'}, citation:{type:'string'}, goal:{type:'string',multiple:true}, follow:{type:'boolean'}, method:{type:'string'}, task:{type:'string'}, focus:{type:'string'},
       staged: {type:'boolean'}, worktree: {type:'boolean'}, include: {type:'string',multiple:true},
       intent: {type:'string'}, disable: {type:'string', multiple:true}, path: {type:'string'}, side:{type:'string'},
@@ -74,7 +75,7 @@ async function main() {
   const { base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
   const repo = realpathSync.native(values.repo)
   const options = new Map([
-    ['rsi', id==='select' ? ['approve'] : []],
+    ['rsi', id==='select' ? ['approve'] : id==='learn' ? ['draft-file'] : []],
     ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side','format']],
@@ -125,6 +126,12 @@ async function main() {
   try {
     if (command === 'rsi') {
       const data = ['diagnose','coverage','log'].includes(id) ? {} : JSON.parse(await response())
+      if (id==='learn') {
+        // Read each original input under its own bound. Only a host option
+        // can name a file, never a field in the submitted incident.
+        if (data?.draft!==undefined) throw new Error('Pass the original draft with --draft-file')
+        if (values['draft-file']!==undefined) data.draft=await response(createReadStream(values['draft-file']))
+      }
       const output = id === 'diagnose' ? diagnose(store,kind) : experiment(store,repo,id,kind,data,!!values.approve)
       return console.log(JSON.stringify(output,null,2))
     }

@@ -36,7 +36,7 @@ function review(t, mode, ...opts) {
     {side:'after',path:'bill.py',line:1,quote:changed},
   ]}
   const outside = {side:'after',path:'rule.py',line:16,quote:end}
-  return {cli,id,finding,outside}
+  return {cli,id,finding,outside,draftFile:join(dir,'draft.json')}
 }
 
 test('daily distinguishes clipped material from a failed review even after a verified lookup', t => {
@@ -198,21 +198,28 @@ test('learning compares a reproduced path with each original claim, without pool
 })
 
 test('a host draft and a confirmed delivery can be compared without pooling evidence or exporting the incident', t=>{
-  const {cli,id,finding}=review(t,'daily')
+  const {cli,id,finding,draftFile}=review(t,'daily')
   const [rule,call]=finding.refs
   const charge={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
-  const raw=JSON.stringify({requestId:id,limitations:[],findings:[
+  // A draft within the input bound can exceed it if embedded in another JSON string.
+  const raw=JSON.stringify({requestId:id,limitations:['a=""'.repeat(110000)],findings:[
     {...finding,decision:'private draft only',refs:[rule,call,{...charge,line:3}]},
     {...finding,refs:[charge]},
   ]})
+  cli(['preflight',id],JSON.parse(raw))
   cli(['answer',id],{requestId:id,limitations:[],findings:[{...finding,refs:[rule,call,charge]}]})
   cli(['feedback',id,'confirmed','--finding','F1','--note','fee reproduced locally'])
   const before=cli(['report',id])
-  const data={feedback:1,check:'scope',comparison:'chain',draft:raw,
+  const data={feedback:1,check:'scope',comparison:'chain',
     refs:{requirement:[rule],trigger:[call],decision:[charge],result:[call]},
     basis:'charged on first delivery',exception:'second delivery'}
-  const learn=['rsi','learn',id]
-  for (const draft of [raw.replace(id,'elsewhere'),'not JSON',null]) cli(learn,{...data,draft},1)
+  const learn=['rsi','learn',id,'--draft-file',draftFile]
+  cli(['rsi','learn',id],{...data,draft:draftFile},1)
+  for (const draft of [raw.replace(id,'elsewhere'),'not JSON',raw+' '.repeat(410000)]) {
+    writeFileSync(draftFile,draft)
+    cli(learn,data,1)
+  }
+  writeFileSync(draftFile,raw)
   assert.deepEqual(JSON.parse(cli(learn,data)),{lesson:'scope:chain',trial:'preflight'})
   const log=cli(['rsi','log'])
   assert.doesNotMatch(log,/private draft only/)
@@ -242,7 +249,7 @@ test('a bound draft with no format errors can still omit requested work', t=>{
 })
 
 test('a missed issue observed outside findings has the same attribution before and after delivery', t=>{
-  const {cli,id,finding}=review(t,'daily','--goal','cost','--lesson','scope:contrast')
+  const {cli,id,finding,draftFile}=review(t,'daily','--goal','cost','--lesson','scope:contrast')
   const [rule,call]=finding.refs
   const charge={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
   const draft={requestId:id,findings:[],limitations:[],goals:[
@@ -251,7 +258,8 @@ test('a missed issue observed outside findings has the same attribution before a
   ],contrast:{pair:'one, two',expected:'0,1',before:'0,1',after:'1,2',refs:[rule],unknown:[]}}
   cli(['answer',id],draft,1)
   cli(['feedback',id,'missed','--note','first delivery charged'])
-  cli(['rsi','learn',id],{feedback:1,check:'scope',comparison:'chain',draft:JSON.stringify(draft),
+  writeFileSync(draftFile,JSON.stringify(draft))
+  cli(['rsi','learn',id,'--draft-file',draftFile],{feedback:1,check:'scope',comparison:'chain',
     refs:{requirement:[rule],trigger:[call],decision:[charge],result:[call]},
     basis:'actual charge for one',exception:'two cost one'})
   const {chain}=JSON.parse(cli(['rsi','log'])).events[0].result
