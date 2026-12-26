@@ -4,7 +4,7 @@ import { coverage, restore, supportedVersion, version } from './review.js'
 import { checks, signals, type Change } from './checks.js'
 import { score } from './scoring.js'
 import { ledger, type Event, type Label, type Split } from './ledger.js'
-import { citationDiagnostics } from './diagnosis.js'
+import { citationDiagnostics, progress } from './diagnosis.js'
 import { derive } from './lessons.js'
 import { compareReports } from './models.js'
 
@@ -43,7 +43,7 @@ export function diagnose(store:Store,id:string) {
   const run = store.withFeedback(store.load(id))
   const {request,result,feedback} = run
   const {checks,trace,changes,gaps} = request.evidence
-  return {id, digest:request.digest, ...citationDiagnostics(run), feedback, checks, changes, trace, gaps,
+  return {id, digest:request.digest, ...citationDiagnostics(run), progress:progress(run), contrast:result?.contrast, feedback, checks, changes, trace, gaps,
     goals:result?.goals, filtered:result?.diagnostics, errors:result?.errors, limitations:result?.limitations,
     state:result?.status ?? 'pending',
     investigate:'先核对触发、搜索、读取、展示、引用及过滤。已展示但未引用不等于模型读过，理解错误需独立复核。'}

@@ -25,7 +25,7 @@ const usage = `keeper <command> [--repo DIR]
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after]
-  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson CHECK:interrupt|boundary[:trace]] [--citation quote|line] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson CHECK:interrupt|boundary|contrast[:trace]] [--citation quote|line] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   replay RUN

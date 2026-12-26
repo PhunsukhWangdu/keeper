@@ -1348,3 +1348,76 @@ test('a later pass resolves earlier clipping only when the same side supplies th
     assert.equal(report('--lesson','lifecycle:interrupt:trace').status,'reviewed')
   }
 })
+
+test('a decision contrast separates an unmet promise from its age and survives a zero-finding replay', t=>{
+  const {repo,write,commit}=project(t)
+  write('spec','Preserve each distinct unit.')
+  write('units.py','def units(x): return set(x)')
+  const base=commit()
+  write('units.py','def units(x): return sorted(set(x))')
+  const head=commit()
+  const common=['--citation','quote','--method','edits','--contract','spec','--intent','Check quantity']
+  const opts=[...common,'--lesson','scope:contrast']
+  const refs=[{side:'after',path:'units.py',quote:'def units(x): return sorted(set(x))'},
+    {side:'before',path:'spec',quote:'Preserve each distinct unit.'}]
+  const contrast={pair:'[2,2] and [1,2]',expected:'one and two distinct',before:'one and two',after:'one and two',refs,unknown:[]}
+  const empty={findings:[],limitations:[]}
+  const response=input=>respond(repo,base,head,'eval',input,...opts)
+  const good=response({...empty,contrast})
+  assert.equal(good.status,'reviewed')
+  assert.equal(good.contrast.state,'cited')
+  assert.deepEqual(good.findings,[])
+  assert.equal(good.contrast.refs[0].line,1)
+  const copy=cli(repo,['replay',good.id]).stdout
+  assert.match(copy,/contrast/)
+  const replay=JSON.parse(cli(repo,['answer',requestId(copy)],{requestId:requestId(copy),...empty,contrast}).stdout)
+  assert.equal(replay.digest,good.digest)
+  assert.deepEqual(JSON.parse(cli(repo,['rsi','diagnose',good.id]).stdout).contrast,good.contrast)
+  assert.match(cli(repo,['report',good.id,'--format','markdown']).stdout,/one and two distinct/)
+  const finding={decision:'review order',scenario:'two',impact:'one',refs}
+  const missing=response({...empty,findings:[finding]})
+  assert.equal(missing.status,'incomplete')
+  assert.equal(missing.findings.length,1)
+  const partial=response({...empty,contrast:{...contrast,before:'',refs:[...refs,{...refs[0],quote:'def units(x):'}],unknown:['prior',false]}})
+  assert.equal(partial.status,'incomplete')
+  assert.equal(partial.contrast.state,'partial')
+  assert.equal(partial.contrast.refs.length,2)
+  assert.deepEqual(partial.contrast.unknown,['prior'])
+  assert.equal(partial.contrast.after,contrast.after)
+  const disabled=respond(repo,base,head,'eval',empty,...opts,'--disable','scope')
+  const plain=respond(repo,base,head,'eval',empty,...common,'--disable','scope')
+  assert.equal(disabled.digest,plain.digest)
+  assert.equal(disabled.status,'reviewed')
+  assert.equal(disabled.contrast,undefined)
+})
+
+test('a missed promise records which visible evidence survived without sharing project facts', t=>{
+  const {repo,write,commit}=project(t)
+  write('plan','Use both channels')
+  write('a.js','export const deliver = x => x')
+  const base=commit()
+  const line='export const deliver = x => x.filter(Boolean)'
+  write('a.js',line)
+  const head=commit()
+  const a={side:'before',path:'plan',quote:'Use both channels'}
+  const b={side:'after',path:'a.js',quote:line}
+  const finding={decision:'unrelated',scenario:'one',impact:'none',refs:[a,b,{...b,quote:'fake'}]}
+  const opts=['--method','edits','--citation','quote','--contract','plan']
+  const saved=respond(repo,base,head,'eval',{findings:[finding],limitations:[]},...opts)
+  assert.equal(saved.findings.length,0)
+  assert.equal(cli(repo,['feedback',saved.id,'missed','--note','private']).status,0)
+  const data={feedback:1,check:'scope',comparison:'contrast',basis:'private user impact',exception:'allowed removal',refs:[a,b]}
+  const learned=JSON.parse(cli(repo,['rsi','learn',saved.id],data).stdout)
+  assert.deepEqual(learned,{lesson:'scope:contrast'})
+  const receipt=JSON.parse(cli(repo,['rsi','log']).stdout).events[0].result
+  assert.ok(receipt.evidence.every(x=>x.original && x.candidate))
+  assert.deepEqual(receipt.evidence[0].usedIn,['filtered[0]'])
+  const check=respond(repo,base,head,'eval',{findings:[],limitations:[],
+    contrast:{pair:'one or two',expected:'both',before:'both',after:'unknown',refs:[a,b],unknown:['other caller']}},
+    ...opts,'--lesson',learned.lesson)
+  assert.equal(check.status,'incomplete')
+  assert.equal(check.findings.length,0)
+  assert.deepEqual(JSON.parse(cli(repo,['rsi','coverage',check.id]).stdout).gained,[])
+  assert.equal(cli(repo,['rsi','learn',saved.id],{...data,refs:[{...a,line:9}]}).status,1)
+  assert.equal(JSON.parse(cli(repo,['rsi','log']).stdout).events.length,1)
+})

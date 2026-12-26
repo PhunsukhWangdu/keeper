@@ -1,3 +1,4 @@
+import { citationUses } from './diagnosis.js'
 import { lesson } from './checks.js'
 import { citations } from './citations.js'
 import { collect } from './evidence.js'
@@ -33,7 +34,8 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
       throw new Error('Expected a confirmed finding or a missed issue with independent citations')
     return refs.map(ref=>original.resolve(ref,'quote',false))
   }
-  const labels = locations()
+  const uses = citationUses(run.result)
+  const labels = locations().map(label=>({...label,usedIn:uses(label)}))
   function measure(options:typeof scopeInput) {
     const packet = collect(repo,range.base,range.after,contract?.path,options,local).evidence
     const view = index(windows(packet))

@@ -1,7 +1,9 @@
+import { progress } from './diagnosis.js'
 import type { Run, FeedbackRow } from './store.js'
 
 export function report({ request, result, feedback }: Run & {feedback:FeedbackRow[]}, format = 'json') {
-  const data = { ...request, status: 'pending', ...result, feedback }
+  const summary = progress({request,result})
+  const data = { ...request, status: 'pending', ...result, feedback, progress:summary }
   if (format === 'json') return JSON.stringify(data, null, 2)
   const { evidence, mode, id, version, digest, createdAt } = request
   const { range, contract, gaps, changes, related } = evidence
@@ -16,16 +18,36 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
   }
   if (!result) lines.push('', '等待回答，尚无结论。')
   else {
-    if (!result.bound) lines.push('', '本次回答未能绑定，原请求仍等待有效回答。')
+    lines.push('', result.bound ? '回答已绑定。' : '本次回答未能绑定，原请求仍等待有效回答。')
+    lines.push(`保留 ${summary.retained} 项发现，过滤记录 ${summary.filtered} 项，核验错误 ${summary.errors} 项。`,
+      `材料缺口 ${summary.gaps} 项，模型自述限制 ${summary.limitations} 项，未核实完整的目标 ${summary.uncheckedGoals} 项。`)
+    if (summary.partial) lines.push('关联材料有截取，补查引用仅证明对应行。')
+    if (summary.partial===null) lines.push('旧记录未保存最终截取状态。')
+    if (summary.outside) lines.push(`保留的发现中有 ${summary.outside} 次包外快照引用通过核验。`)
     if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
     for (const f of result.findings) {
       lines.push('', `## ${f.id} · ${f.verdict === 'risk' ? '风险' : '待确认'} · 引用文本 ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
       literal([f.decision, '触发条件　' + f.scenario, '影响　' + f.impact,
         ...f.refs.map(r => `${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))
     }
-    for (const d of result.diagnostics) literal('未采纳发现中的有效引用 ' + d.refs.map(r => r.path + ':' + r.line).join(', '))
+    for (const d of result.diagnostics) {
+      literal([`未采纳原答发现 ${d.index+1}`,
+        ...(d.invalid ?? []).map(i=>`引用 ${i.index+1}　${i.reason}`),
+        ...d.refs.map(r=>`有效引用　${r.side} ${r.path}:${r.line}　${r.quote}`)].join('\n'))
+    }
+    if (summary.errors && result.bound)
+      lines.push('', `重验请用 keeper replay ${id}，按新编号重新审查。原答保留，不覆盖。`)
     lines.push('已核对引用原文，业务关联仍需复核。')
     literal(`模型（宿主声明） ${result.model ?? '未知'} · 费用未知 · 回传处理 ${result.responseWaitAndCheckMs} ms · ${result.finishedAt}`)
+  }
+  if (result?.contrast) {
+    const c=result.contrast
+    lines.push('## 行为对照 · 模型推演，未实测')
+    literal([c.state==='cited'?'有引用':c.state==='partial'?'仍有缺口':'未核实',
+      '输入　'+(c.pair ?? '未知'),'应得　'+(c.expected ?? '未知'),
+      '基线　'+(c.before ?? '未知'),'目标　'+(c.after ?? '未知'),
+      ...c.refs.map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
+      ...c.unknown.map(s=>'未验证　'+s)].join('\n'))
   }
   if (evidence.scopeInput.goals) {
     lines.push('## 业务目标 · 引用原文不能证明行为通过')
