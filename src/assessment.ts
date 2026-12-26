@@ -1,4 +1,5 @@
 import { readChain, missingLinks, meanings, roles, type Role, type Chain } from './chain.js'
+import { locationKey } from './citations.js'
 import { createHash } from 'node:crypto'
 import { material, restore, hasBasis, needsChain } from './review.js'
 import type { Local } from './local.js'
@@ -57,7 +58,7 @@ export function assessment(task:ReturnType<typeof verification>,reviewer:string,
     if (typeof value!=='string' || !cited.has(value)) throw new Error('Expected evidence from this finding')
     return value
   }
-  const chain=task.chain ? readChain(raw,select) : undefined
+  const chain=task.chain ? readChain(raw,select,id=>locationKey(cited.get(id)!)) : undefined
   if (!chain && !Array.isArray(raw)) throw new Error('Expected evidence from this finding')
   const refs=chain ? roles.flatMap(role=>chain[role]) : (raw as unknown[]).map(select)
   if (!refs.length && outcome!=='unknown') throw new Error('Expected cited evidence')

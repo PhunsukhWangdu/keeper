@@ -5,6 +5,11 @@ export type CitationMode = 'line' | 'quote' | 'id'
 type Location = {side:Side; path:string; line:number}
 export type VerifiedPosition = Location & {snapshot:string}
 
+// Within one request each side already determines the snapshot.
+export function locationKey(ref:Location) {
+  return JSON.stringify([ref.side,ref.path,ref.line])
+}
+
 // After verification, the frozen location identifies the complete line.
 // A packet ID and a daily lookup ID can refer to that very same line.
 export function positionKey(ref:VerifiedPosition) {

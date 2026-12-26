@@ -1,3 +1,4 @@
+import { locationKey } from './citations.js'
 import { needsContrast, repeatedGoal, targets } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 
@@ -64,7 +65,7 @@ export function citationDiagnostics({request, result, feedback}: Run & { feedbac
   const findings = result.findings.map(({id,refs})=>{
     const local = counts()
     for (const ref of refs) {
-      const key = JSON.stringify([ref.side,ref.path,ref.line])
+      const key = locationKey(ref)
       const label = stage(ref)
       const {side,path,line,source} = ref
       cited.push({finding:id,side,path,line,source,stage:label})
@@ -127,13 +128,12 @@ export function progress({request:{evidence},result}:Run) {
 export function citationUses(result:Run['result']) {
   type Place = Pick<Citation,'side'|'path'|'line'>
   const uses = new Map<string,Set<string>>()
-  const key = (r:Place)=>JSON.stringify([r.side,r.path,r.line])
   for (const {label,refs} of groups(result)) {
     for (const ref of refs) {
-      const id=key(ref)
+      const id=locationKey(ref)
       if (!uses.has(id)) uses.set(id,new Set())
       uses.get(id)!.add(label)
     }
   }
-  return (ref:Place)=>[...uses.get(key(ref)) ?? []]
+  return (ref:Place)=>[...uses.get(locationKey(ref)) ?? []]
 }

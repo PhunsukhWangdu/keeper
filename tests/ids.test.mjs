@@ -250,12 +250,13 @@ test('a missing decision can be investigated only in daily on the original snaps
     const id=prompt.match(/"requestId":"([^"]+)"/)[1]
     const refs=[{side:'before',path:'terms.md',quote:'Only first and waived orders are free. Other orders cost one.'},
       {side:'after',path:'fee.py',quote:'def fee():'}]
-    const findings=[finding(refs),{...finding(refs),decision:'Other unrelated claim'}]
+    const findings=[finding([...refs,refs[1]]),{...finding(refs),decision:'Other unrelated claim'}]
     const answer=JSON.parse(cli(['answer',id],{requestId:id,findings,limitations:[]}))
     assert.equal(answer.findings[0].verdict,'question')
     cli(['feedback',id,'confirmed','--finding','F1','--note','private host note'])
     const partial={requirement:['R1'],trigger:['R2'],decision:[],result:[]}
-    const checked=JSON.parse(assessFirst(cli,id)('unknown',partial))
+    const checked=JSON.parse(assessFirst(cli,id)('unknown',{...partial,trigger:['R2','R3']}))
+    assert.deepEqual(checked.records[0].chain,partial)
     assert.equal(checked.state,'unknown')
     assert.deepEqual(checked.records[0].missing.sort(),['decision','result'])
     const revisit=['revisit',id,'--finding','F1']

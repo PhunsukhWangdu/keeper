@@ -7,7 +7,7 @@ export const meanings:Record<Role,string> = {
   requirement:'原要求', trigger:'触发入口', decision:'决定过程', result:'最终结果',
 }
 
-export function readChain<T>(value:unknown,resolve:(item:unknown)=>T):Chain<T> {
+export function readChain<T>(value:unknown,resolve:(item:unknown)=>T,key:(ref:T)=>string):Chain<T> {
   if (!value || typeof value!=='object' || Array.isArray(value) ||
       Object.keys(value).length!==roles.length) throw new Error('Expected evidence by role: '+roles.join(', '))
   const data=value as Record<string,unknown>
@@ -15,7 +15,13 @@ export function readChain<T>(value:unknown,resolve:(item:unknown)=>T):Chain<T> {
   for (const role of roles) {
     const rows=data[role]
     if (!Array.isArray(rows)) throw new Error('Expected citations for '+role)
-    chain[role]=[...new Set(rows.map(resolve))]
+    const positions=new Map<string,T>()
+    for (const row of rows) {
+      const ref=resolve(row)
+      const id=key(ref)
+      if (!positions.has(id)) positions.set(id,ref)
+    }
+    chain[role]=[...positions.values()]
   }
   return chain
 }

@@ -178,17 +178,18 @@ test('learning compares a reproduced path with each original claim, without pool
   const answer={requestId:id,limitations:[],findings:[finding,{...finding,decision:'related',refs:[charge]}]}
   cli(['answer',id],answer)
   cli(['feedback',id,'missed','--note','a private reproduction'])
-  const refs={requirement:[rule],trigger:[call],decision:[charge],result:[call]}
+  const refs={requirement:[rule],trigger:[call],decision:[charge,{...charge},{...charge,quote:'  '+charge.quote}],result:[call]}
   const data={feedback:1,check:'scope',comparison:'chain',refs,
     basis:'the caller adds one before computing the charge',exception:'additional deliveries cost money'}
   const learn=['rsi','learn',id]
-  for (const bad of [{result:[]},{trigger:[rule]},{decision:[{...charge,line:3}]}])
+  for (const bad of [{result:[]},{trigger:[rule]},{decision:[charge,{...charge,line:3}]}])
     cli(learn,{...data,refs:{...refs,...bad}},1)
   assert.deepEqual(JSON.parse(cli(learn,data)),{lesson:'scope:chain'})
   const {events}=JSON.parse(cli(['rsi','log']))
   assert.equal(events.length,1)
   const receipt=events[0].result
   const all={requirement:'all',trigger:'all',decision:'all',result:'all'}
+  assert.equal(receipt.evidence.length,4) // Same line in two roles, repeated decision counted once.
   assert.deepEqual(receipt.chain.shown,all)
   assert.deepEqual(receipt.chain.cited.F1,{...all,decision:'none'})
   assert.deepEqual(receipt.chain.cited.F2,{requirement:'none',trigger:'none',decision:'all',result:'none'})

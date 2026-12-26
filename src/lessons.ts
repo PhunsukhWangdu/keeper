@@ -1,7 +1,7 @@
 import { readChain, missingLinks, roles, traceChain, type Role } from './chain.js'
 import { citationUses, groups, observations } from './diagnosis.js'
 import { lesson } from './checks.js'
-import { citations } from './citations.js'
+import { citations, locationKey } from './citations.js'
 import { collect } from './evidence.js'
 import type { Local } from './local.js'
 import { restore, version } from './review.js'
@@ -34,7 +34,7 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
       const chain=readChain(refs,ref=>{
         if (!ref || typeof ref!=='object' || Array.isArray(ref)) throw new Error('Expected a citation')
         return original.resolve(ref as Record<string,unknown>,'quote',false)
-      })
+      },locationKey)
       // A historical miss may have had no designated contract. The judge
       // can now identify one, but cannot retroactively insert it in the packet.
       const sources=contract ? [contract.path] : [...new Set(chain.requirement
