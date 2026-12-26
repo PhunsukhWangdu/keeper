@@ -1,4 +1,4 @@
-import { targets } from './review.js'
+import { repeatedGoal, targets } from './review.js'
 import { progress } from './diagnosis.js'
 import type { Run, FeedbackRow } from './store.js'
 
@@ -61,9 +61,16 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     targets(evidence.scopeInput).forEach(({target,kind},i)=>{
       const row = result?.goals?.[i]
       const state = row?.state==='cited' ? '有引用' : row?.state==='partial' ? '仍有缺口' : '未核实'
-      literal([`${i+1} ${kind==='question'?'待核说法':'业务目标'}　${target} · ${state}`,row?.observation ?? '',
-        ...(row?.refs ?? []).map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
-        ...(row?.unknown ?? []).map(s=>'未验证　'+s)].join('\n'))
+      const title=`${i+1} ${kind==='question'?'待核说法':'业务目标'}　${target} · ${state}`
+      if (!row) return literal(title)
+      const legacy = row.invalid?.includes(repeatedGoal)
+      const heading = legacy ? title+' · 历史重号记录，无法确认每条原话对应的引用' : title
+      for (const entry of row.entries ?? [row]) {
+        literal(['row' in entry ? heading+' · 原回答第 '+entry.row+' 项（重号）' : heading,
+          entry.observation ?? '',
+          ...(entry.refs ?? []).map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
+          ...(entry.unknown ?? []).map(s=>'未验证　'+s)].join('\n'))
+      }
     })
   }
   lines.push('## 范围与缺口')

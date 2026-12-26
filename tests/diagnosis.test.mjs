@@ -95,3 +95,75 @@ test('a daily location outside the packet counts equally in a contrast, goal or 
   assert.equal(report.progress.outside,3)
   assert.equal(JSON.parse(cli(['rsi','diagnose',id])).progress.outside,3)
 })
+
+test('a missed decision can reuse a cited observation without exporting project facts', t=>{
+  const {cli,id,finding,outside}=review(t,'daily','--goal','price')
+  const row={goal:1,observation:'The first parcel costs one',refs:finding.refs,unknown:['exception?']}
+  cli(['answer',id],{requestId:id,findings:[],goals:[row],limitations:[]})
+  const incident={feedback:1,check:'scope',comparison:'contrast',observedIn:'goal 1',
+    basis:'one is not free',exception:'second parcel'}
+  const learn=['rsi','learn',id]
+  cli(learn,incident,1)
+  cli(['feedback',id,'missed','--note','fee on first parcel'])
+  cli(learn,{...incident,observedIn:'question 1'},1)
+  cli(learn,{...incident,refs:[outside]},1)
+  assert.deepEqual(JSON.parse(cli(learn,incident)),{lesson:'scope:contrast'})
+  const {events}=JSON.parse(cli(['rsi','log']))
+  assert.equal(events.length,1)
+  const receipt=events[0].result
+  assert.equal(receipt.observedIn,'goal 1')
+  assert.deepEqual(receipt.evidence.map(ref=>ref.quote),finding.refs.map(ref=>ref.quote))
+  assert.ok(receipt.evidence.every(r=>r.usedIn.includes('goal 1')))
+  assert.equal(JSON.parse(cli(['report',id])).findings.length,0)
+})
+
+test('separate rows with one goal number cannot form a cited observation', t=>{
+  const {cli,id,finding}=review(t,'daily','--goal','first price')
+  const goals=[{goal:1,observation:'delivery charged',refs:[],unknown:[]},
+    {goal:1,observation:'',refs:finding.refs,unknown:[]}]
+  const report=JSON.parse(cli(['answer',id],{requestId:id,findings:[],limitations:[],goals},1))
+  const [statement,proof]=report.goals[0].entries
+  assert.equal(statement.observation,'delivery charged')
+  assert.equal(statement.refs.length,0)
+  assert.equal(proof.observation,undefined)
+  assert.equal(proof.refs.length,2)
+  assert.equal(report.progress.verified,2)
+  cli(['feedback',id,'missed','--note','first delivery charge'])
+  const incident={feedback:1,check:'scope',comparison:'contrast',basis:'not free',exception:'later order'}
+  cli(['rsi','learn',id],{...incident,observedIn:'goal 1'},1)
+  cli(['rsi','learn',id],{...incident,refs:finding.refs})
+  assert.equal(JSON.parse(cli(['rsi','log'])).events.length,1)
+})
+
+test('a duplicate target can be traced to one explicitly cited original row', t=>{
+  const {cli,id,finding}=review(t,'daily','--goal','delivery','--goal','total')
+  const row={goal:1,observation:'amount charged',refs:finding.refs,unknown:[]}
+  const goals=[{...row,goal:2},{...row,refs:[],unknown:['first?']},row]
+  const saved=JSON.parse(cli(['answer',id],{requestId:id,findings:[],limitations:[],goals},1))
+  assert.equal(saved.progress.uncheckedGoals,1)
+  assert.match(cli(['revisit',id]),/first\?/)
+  cli(['feedback',id,'missed','--note','charged on first'])
+  const incident={feedback:1,check:'scope',comparison:'contrast',basis:'charged',exception:'later order'}
+  const learn=['rsi','learn',id]
+  cli(learn,{...incident,observedIn:'goal 1 row 2'},1)
+  cli(learn,{...incident,observedIn:'goal 1 row 3'})
+  const {evidence}=JSON.parse(cli(['rsi','log'])).events[0].result
+  assert.ok(evidence.every(r=>r.usedIn.includes('goal 1 row 3') && !r.usedIn.includes('goal 1 row 2')))
+})
+
+test('a follow-up can reuse the question or contrast with only its own checked lines', t=>{
+  const {cli,id,finding,outside}=review(t,'daily','--lesson','scope:contrast','--citation','quote')
+  const contrast={pair:'1 or 2',expected:'0 or 1',before:'0 or 1',after:'1 or 2',refs:finding.refs,unknown:[]}
+  cli(['answer',id],{requestId:id,contrast,findings:[],limitations:['pickup?']})
+  const next=cli(['revisit',id]).match(/"requestId":"([^"]+)"/)[1]
+  const goals=[{goal:1,observation:'includes pickup',refs:[outside],unknown:[]}]
+  cli(['answer',next],{requestId:next,contrast,goals,findings:[],limitations:[]})
+  cli(['feedback',next,'missed','--note','first delivery charge'])
+  const incident={feedback:1,check:'scope',comparison:'contrast',basis:'charged',exception:'later order'}
+  for (const observedIn of ['goal 1','question 1','contrast']) {
+    cli(['rsi','learn',next],{...incident,observedIn},observedIn==='goal 1' ? 1 : 0)
+  }
+  const {events}=JSON.parse(cli(['rsi','log']))
+  assert.deepEqual(events.map(e=>e.result.observedIn),['question 1','contrast'])
+  assert.deepEqual(events.map(e=>e.result.evidence.map(r=>r.quote)),[[outside.quote],finding.refs.map(r=>r.quote)])
+})

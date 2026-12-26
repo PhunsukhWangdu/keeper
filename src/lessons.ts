@@ -1,4 +1,4 @@
-import { citationUses } from './diagnosis.js'
+import { citationUses, observations } from './diagnosis.js'
 import { lesson } from './checks.js'
 import { citations } from './citations.js'
 import { collect } from './evidence.js'
@@ -11,7 +11,7 @@ import { windows } from './windows.js'
 // reason and a legitimate counterexample. Keeper measures only evidence access.
 export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Local|undefined,
     data:Record<string,unknown>) {
-  const {feedback,check,comparison,basis,exception,refs,method} = data
+  const {feedback,check,comparison,basis,exception,refs,method,observedIn} = data
   const entry = typeof feedback==='number' && Number.isSafeInteger(feedback) ? run.feedback[feedback-1] : undefined
   if (!entry || !('kind' in entry)) throw new Error('Expected valid feedback')
   if (typeof basis!=='string' || !basis.trim() || typeof exception!=='string' || !exception.trim())
@@ -21,11 +21,18 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const {scopeInput,range,contract} = evidence
   const index = citations(read).index
   const original = index(windows(evidence))
-  const receipt = {version,source:request.id,digest:request.digest,feedback,entry,basis,exception}
+  const receipt = {version,source:request.id,digest:request.digest,feedback,entry,basis,exception,observedIn}
 
-  // Reuse the finding's own verified locations for a retrieval gap. Only a
-  // separately adjudicated miss needs the host to supply missing locations.
+  // An independently confirmed miss can point at the original observation.
+  // Keep the host's assessment separate from what that reviewer actually cited.
   const locations = () => {
+    if (observedIn!==undefined) {
+      if (entry.kind!=='missed' || refs!==undefined)
+        throw new Error('Use a missed report and either observedIn or independent refs')
+      const row = [...observations(run.result)].find(item=>item.label===observedIn)
+      if (!row?.text || !row.refs.length) throw new Error('Expected a cited observation')
+      return row.refs.map(ref=>original.resolve(ref,'line',false))
+    }
     if (entry.kind==='confirmed' && method==='flow' && refs===undefined) {
       const finding = run.result?.findings.find(f=>f.id===entry.finding)
       if (finding?.refs.length) return finding.refs.map(ref=>original.resolve(ref,'line',false))

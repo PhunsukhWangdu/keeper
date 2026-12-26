@@ -23,6 +23,7 @@ export function currentFormat(citation:string='line'):Format {
 }
 const formats:Format[] = [
   currentFormat(), currentFormat('quote'),
+  {...currentFormat('line'),version:'0.9.0'}, {...currentFormat('quote'),version:'0.9.0'},
   {...currentFormat('line'),version:'0.8.0'}, {...currentFormat('quote'),version:'0.8.0'},
   {...currentFormat('line'),version:'0.7.0'}, {...currentFormat('quote'),version:'0.7.0'},
   {...currentFormat('line'),version:'0.6.0'}, {...currentFormat('quote'),version:'0.6.0'},
@@ -49,6 +50,10 @@ export function targets(scope:Scope) {
     ...scope.revisit?.questions.map(target=>({target,kind:'question'})) ?? [],
   ]
 }
+
+// This issue is part of saved 0.9 observations. A merged record can
+// support investigation, but it no longer identifies one original claim.
+export const repeatedGoal = 'repeated goal'
 
 function prompt(evidence: Evidence, mode: Mode, id: string, format:Format) {
   const { range, trace, local, ...packet } = evidence
@@ -167,7 +172,7 @@ export function revisit(repo:string, {request,result}:Run, local?:Local) {
     ...result.limitations,
     ...result.goals?.flatMap(g=>[
       ...(g.kind==='question' && g.state!=='cited' ? [g.target] : []),
-      ...g.unknown ?? [],
+      ...(g.entries ?? [g]).flatMap(entry=>entry.unknown ?? []),
     ]) ?? [],
     ...result.contrast?.unknown ?? [],
   ])]
@@ -278,41 +283,43 @@ function check({ evidence, read, format }: ReturnType<typeof restore>, mode: Mod
   })
   // Keep usable fields when an observation is only partially backed.
   // Observations never create findings or establish semantic success.
-  function observation<K extends string>(rows:Record<string,unknown>[], keys:K[], label:string) {
+  function observation<K extends string>(input:unknown, keys:K[], label:string) {
+    // Even a malformed row owns its position in the original answer.
+    const row = input && typeof input==='object' && !Array.isArray(input) ? object(input) : {}
     const invalid:string[] = []
-    // A repeated number cannot settle the question. Keep the checkable
-    // evidence and open issues from every row, irrespective of order.
-    if (rows.length>1) invalid.push('repeated goal')
-    const refs = rows.flatMap(row=>items('refs',citation,row,invalid))
-    const unknown = rows.flatMap(row=>items('unknown',string,row,invalid))
+    const refs = items('refs',citation,row,invalid)
+    const unknown = items('unknown',string,row,invalid)
     const text:Partial<Record<K,string>> = {}
-    for (const row of rows) for (const key of keys) {
-      try { text[key] = (text[key] ? text[key]+'\n' : '') + string(row[key]) }
+    for (const key of keys) {
+      try { text[key] = string(row[key]) }
       catch { invalid.push(key+': expected nonempty text') }
     }
     if (invalid.length) errors.push(label+': '+invalid.join(', '))
     const state = !refs.length ? 'unverified' : unknown.length || invalid.length ? 'partial' : 'cited'
     return {...text,refs,unknown,invalid,state}
   }
-  function comparison() {
-    if (!needsContrast(evidence)) return
-    const input = answer.contrast
-    const fields = input && typeof input==='object' && !Array.isArray(input) ? object(input) : {}
-    return observation([fields],['pair','expected','before','after'],'contrast')
-  }
-  const contrast = comparison()
+  const contrast = needsContrast(evidence)
+    ? observation(answer.contrast,['pair','expected','before','after'],'contrast') : undefined
   const expected = targets(evidence.scopeInput)
-  const byTarget = expected.map(()=>Array<Record<string,unknown>>())
-  if (expected.length) items('goals',item=>{
+  const byTarget = expected.map(()=>Array<{row:number; fields:Record<string,unknown>}>())
+  if (expected.length) items('goals',(item,index)=>{
     const fields = object(item)
     const {goal} = fields
     if (typeof goal!=='number' || !Number.isSafeInteger(goal) || goal<1 || goal>expected.length)
       throw new Error('unknown goal')
-    byTarget[goal-1].push(fields)
+    byTarget[goal-1].push({row:index+1,fields})
   })
   const goals = expected.length ? expected.map(({target,kind},i)=>{
-    const value = byTarget[i].length ? observation(byTarget[i],['observation'],kind+' '+(i+1)) : undefined
-    return {target,kind:evidence.scopeInput.revisit ? kind : undefined,state:'unverified',goal:i+1,...value}
+    const label=kind+' '+(i+1)
+    const rows=byTarget[i]
+    // Group by target, never by concatenating the words and evidence of different answers.
+    if (rows.length>1) errors.push(label+': '+repeatedGoal)
+    const entries = rows.length>1 ? rows.map(({row,fields})=>({
+      row,...observation(fields,['observation'],label+' row '+row),
+    })) : undefined
+    const value = rows.length===1 ? observation(rows[0].fields,['observation'],label) : undefined
+    const state = entries?.some(entry=>entry.refs.length) ? 'partial' : 'unverified'
+    return {target,kind:evidence.scopeInput.revisit ? kind : undefined,state,goal:i+1,entries,...value}
   }) : undefined
   return { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }
 }

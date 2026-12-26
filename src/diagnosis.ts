@@ -1,4 +1,4 @@
-import { needsContrast, targets } from './review.js'
+import { needsContrast, repeatedGoal, targets } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 
 type Citation = NonNullable<Run['result']>['findings'][number]['refs'][number]
@@ -79,11 +79,23 @@ export function citationDiagnostics({request, result, feedback}: Run & { feedbac
 }
 
 // Keep scope and usage counts on the same set of verified references.
+export function* observations(result:Run['result']) {
+  for (const g of result?.goals ?? []) {
+    const label=(g.kind ?? 'goal')+' '+g.goal
+    if (g.entries) {
+      for (const entry of g.entries)
+        yield {label:label+' row '+entry.row,refs:entry.refs,text:entry.observation}
+    } else {
+      yield {label,refs:g.refs ?? [],text:g.invalid?.includes(repeatedGoal) ? undefined : g.observation}
+    }
+  }
+  if (result?.contrast) yield {label:'contrast',refs:result.contrast.refs,text:result.contrast.after}
+}
+
 function* groups(result:Run['result']) {
   for (const f of result?.findings ?? []) yield {label:f.id,refs:f.refs}
   for (const d of result?.diagnostics ?? []) yield {label:'filtered['+d.index+']',refs:d.refs}
-  for (const g of result?.goals ?? []) yield {label:(g.kind ?? 'goal')+' '+g.goal,refs:g.refs ?? []}
-  if (result?.contrast) yield {label:'contrast',refs:result.contrast.refs}
+  yield* observations(result)
 }
 
 // Preserve the recorded verdict. Older flow runs didn't persist whether
