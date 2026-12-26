@@ -54,7 +54,10 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 | 提交前只看已暂存内容 | 把 `--worktree` 换成 `--staged`。看 `changes[].modes` 就能发现脚本丢了执行权限 |
 | 工作区新增文件 | 先看 `local.omitted`，只对允许纳入的文件逐个加 `--include 相对路径` |
 | 一个任务分了好几次提交 | 开工前用 `plan --intent` 记下目标，完工用 `review --task` 对照整个任务 |
+| 正式交付前检查草稿 | [用 `preflight RUN < draft.json`](OPERATIONS.md#交付前检查草稿) 核对每条发现自己的引文，保留一次正式回传的机会 |
 | 过几天才发现漏报 | 用 `feedback` 关联原审查，哪怕当时零发现。用 `replay` 重新检查固定材料 |
+
+引用全对，仍可能少了决定结果的一步。用 `preflight RUN --format prompt < draft.json` 让审查者在原快照上补查，最终只提交一次。这是可选流程，可能增加一次模型调用。[实战与盲测结果](docs/p13.md)
 
 [复制给 Codex 的完整指令](OPERATIONS.md#当前-codex-对话提示词)包含回答回传、原文核对和报告生成。提示和回传涉及代码，工作区快照、引用与反馈可能保存在仓库外的 `~/.keeper`。按项目授权决定哪些内容可交给模型。
 
@@ -82,7 +85,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 [跨项目盲测](docs/p6.md) · [上轮结果](docs/p5.md) · [在自己的项目上做对照](OPERATIONS.md#把定位交给-keeper)
 
-- **0.12.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **0.13.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
 - **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)

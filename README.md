@@ -57,6 +57,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily
 | Review staged files | Replace `--worktree` with `--staged`. Check `changes[].modes` for lost executable permissions. |
 | Include a new file | Inspect `local.omitted`. Add `--include path` for each approved file. |
 | Review a task across commits | Start with `plan --intent`, then use `review --task`. |
+| Check the draft before submitting | [Run `preflight RUN < draft.json`](OPERATIONS.md#交付前检查草稿) to check each claim against its own citations. The request stays open. |
 | Record a missed issue | Use `feedback` even after a review with zero findings. Use `replay` to revisit the same evidence. |
 
 <details>
@@ -75,6 +76,8 @@ Keeper collects evidence locally without a separate model API. Check what your A
 Run `rsi diagnose RUN` to see which cited lines were in the original packet and which needed follow-up. [Reading the evidence baseline](REFERENCE.md#p50--复盘引用).
 
 ## What did the review miss?
+
+**Check a draft before delivery.** A reviewer may cite the save operation correctly and still have no evidence about the printed order. Use `preflight RUN --format prompt < draft.json` to let a reviewer look for the missing step on the frozen snapshot. Submit the final answer once. This is optional and can cost another model call. [What happened in the comparison](docs/p13.md).
 
 Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with zero findings, the report separates cited observations from unanswered questions. Repeat the flag for other goals.
 
@@ -96,7 +99,7 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Does the evidence reach the user?** A saved order can lose a choice, but that alone cannot prove the printer made an extra label. Try [`--lesson scope:chain`](OPERATIONS.md#把一条发现追到用户结果) to trace one input from the requirement through the deciding operation to the output. When a reviewer flags a missing link, investigate it on the same frozen snapshot. In [four new projects](docs/p12.md), sufficient evidence rose from zero to two issues. Neither had a complete report. The method stays opt-in.
 
-## Scope of 0.12.0
+## Scope of 0.13.0
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 
