@@ -94,7 +94,9 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Can a real quote support a false claim?** Yes. With `--citation id`, a reviewer can select evidence without typing paths, line numbers or quotes. Keeper restores the original lines and marks the claim as a question. Use [verify and assess](OPERATIONS.md#用编号引用和独立复核) to ask a separate reviewer whether those lines actually explain the outcome. In [four new projects](docs/p11.md), both methods supported two of four real issues. IDs lost support for one serious issue. The option stays experimental.
 
-## Scope of 0.11.0
+**Does the evidence reach the user?** A saved order can lose a choice, but that alone cannot prove the printer made an extra label. Try [`--lesson scope:chain`](OPERATIONS.md#把一条发现追到用户结果) to trace one input from the requirement through the deciding operation to the output. When a reviewer flags a missing link, investigate it on the same frozen snapshot. In [four new projects](docs/p12.md), sufficient evidence rose from zero to two issues. Neither had a complete report. The method stays opt-in.
+
+## Scope of 0.12.0
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 

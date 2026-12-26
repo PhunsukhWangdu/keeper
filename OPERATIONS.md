@@ -128,7 +128,51 @@ k rsi diagnose "$run"
 
 复核需要单独的人或会话。只给它 `verify` 的输出。daily 可以只读补查，eval 只能看固定包。没有独立复核就保留待确认。证据不足时，另启 `replay` 做新审查。不要替原答补编号、把复核者新找到的材料算成第一次的命中，或对评测题重试择优。参见[规则与状态](REFERENCE.md#证据编号与独立复核)。
 
-升级到 0.11.0 后再共同使用项目库。旧客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与本版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
+共享项目库的客户端请一起升级到 0.12.0。0.11.0 不认识分组复核，更早的客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与 P11 发布版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
+
+### 把一条发现追到用户结果
+
+在当前 Codex 会话中可直接这样安排一次审查。先把项目地址和要求文件换成实际路径。
+
+> 在 Keeper 目录执行 `node dist/cli.js review --repo /项目绝对路径 --worktree --mode daily --contract README.md --lesson scope:chain --format prompt`。选一个真实可达的输入，从用户要求顺着入口往下查，再从最终交付往回查。检查中间判断有没有被后续步骤改写，找一个应当放行的例外。每条发现只靠自己的引用就能说明所声称的后果。缺失处明确告诉我，别替用户补规则。按原协议回传，重要发现交给新的独立会话复核。
+
+1. 按[上面的流程](#用编号引用和独立复核)做 answer、verify 和 assess。可以选择 line、quote 或 id。用 verify 给出的票据及编号，复核者将 refs 按 requirement、trigger、decision、result 分组，分别列原要求、触发入口、决定过程、最终结果。只有原引文本身连得上才选 supported。
+2. 如果这条主张仍为 unknown，例如只证明订单漏存，无法确定是否多印，运行 `k revisit RUN --finding F1`。把输出交给新的日常审查会话，核实打印端如何读、是否纠正以及最后写入的队列。用新请求编号回传，再单独复核。原报告保持原判。评测不走这一步。
+3. 有独立实证的漏报再做[复盘](#让一次漏报帮助另一个项目)。将下面的分组示例替换成原项目真实证据，和其他漏报一样用 `k rsi learn RUN < incident.json` 登记。示例来自[公开订单项目](docs/p12.md)，这里只演示如何分组。复盘使用快照整行，不能把下列对象当作 assess 的编号。
+
+```json
+{
+  "feedback": 1,
+  "check": "scope",
+  "comparison": "chain",
+  "basis": "完整名单中有一人明确选零，确认三份，重读时排了四张标签。",
+  "exception": "只省略一份的默认值且读回时仍取一，不会多印。",
+  "refs": {
+    "requirement": [
+      {"side":"before","path":"README.md","quote":"Each visitor gets one paper map by default. Zero means phone only."},
+      {"side":"before","path":"README.md","quote":"After a restart the print queue must still have one label per confirmed paper map, in roster order."}
+    ],
+    "trigger": [
+      {"side":"after","path":"desk.py","quote":"def confirm(folder, choices):"},
+      {"side":"after","path":"desk.py","quote":"return sum(choices.values())"},
+      {"side":"after","path":"printing.py","quote":"def prepare(folder, roster):"}
+    ],
+    "decision": [
+      {"side":"after","path":"desk.py","quote":"save(folder, {name: n for name, n in choices.items() if n > 1})"},
+      {"side":"after","path":"preferences.py","line":5,"quote":"(folder / \"order.json\").write_text(json.dumps(choices))"},
+      {"side":"after","path":"preferences.py","quote":"return json.loads((folder / \"order.json\").read_text())"},
+      {"side":"after","path":"printing.py","quote":"choices = load(folder)"},
+      {"side":"after","path":"printing.py","quote":"names = [name for name in roster for _ in range(choices.get(name, 1))]"}
+    ],
+    "result": [
+      {"side":"after","path":"printing.py","quote":"save(folder, names)"},
+      {"side":"after","path":"labels.py","line":2,"quote":"(folder / \"queue.txt\").write_text(\"\".join(name + \"\\n\" for name in names))"}
+    ]
+  }
+}
+```
+
+用 `k rsi log` 看每一环在原包中是否出现、同一发现是否引用。若缺的是实际实现，先补查。若都给了，仍要核对模型是否连对了同一个输入。到下一个项目只用返回的查法名，重新读取该项目的要求和代码。详见[证据链边界](REFERENCE.md#同一条发现的证据链)。
 
 ## 让一次漏报帮助另一个项目
 
