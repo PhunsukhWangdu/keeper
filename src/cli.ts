@@ -34,7 +34,7 @@ const usage = `keeper <command> [--repo DIR]
   show RUN --path FILE [--side before|after] [--format ids]
   review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson ${lessonSyntax}] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   preflight RUN [--isolate INDEX | [--backtrack] [--revise]] < draft.json
-  preflight RUN --draft-file FILE --pair I:J [--pair I:J ...] < candidate.json
+  preflight RUN --draft-file FILE --pair I:J [--pair I:J ...] [--format note] < candidate.json
   preflight RUN --format prompt [--control | [--backtrack] [--critique-file FILE] [--revise]] < draft.json
   preflight RUN --format note --critique-file FILE < draft.json
   revise RUN --draft-file FILE < changes.json
@@ -148,14 +148,15 @@ async function main() {
   if (command==='preflight') {
     if (values.pair!==undefined || values['draft-file']!==undefined) {
       if (values['draft-file']===undefined || !values.pair?.every(p=>/^(0|[1-9][0-9]*):(-|0|[1-9][0-9]*)$/.test(p))
-          || format!=='json' || values.isolate!==undefined || values.revise) throw new Error(usage)
+          || !['json','note'].includes(format) || values.isolate!==undefined || values.revise) throw new Error(usage)
     }
     if ((values.backtrack || values.revise) && (values.control || values.isolate!==undefined || format==='note')) throw new Error(usage)
     if (format==='json') {
       if (values.control || values['critique-file']!==undefined ||
           (values.isolate!==undefined && !/^(0|[1-9][0-9]*)$/.test(values.isolate))) throw new Error(usage)
     } else if (format==='note') {
-      if (values['critique-file']===undefined || values.control || values.isolate!==undefined) throw new Error(usage)
+      if ((values['critique-file']===undefined)===(values.pair===undefined) || values.control || values.isolate!==undefined)
+        throw new Error(usage)
     } else if (format!=='prompt' || values.isolate!==undefined ||
         (values.control && values['critique-file']!==undefined)) throw new Error(usage)
   } else if (command==='show' ? values.format!==undefined && format!=='ids' : !['json', 'markdown'].includes(format)) throw new Error(usage)

@@ -534,3 +534,36 @@ test('compare complete answers before submission without guessing a match or mer
   assert.equal(answer.findings.length,2)
   assert.equal(answer.findings[1].refs[1].line,calculation.line)
 })
+
+test('a comparison note returns the checked changes to the author without repeating either manuscript', t=>{
+  for (const mode of ['eval','daily']) {
+    const {cli,id,finding,draftFile,outside}=review(t,mode)
+    const [term,call]=finding.refs
+    const first={requestId:id,findings:[finding],limitations:['inspect next step']}
+    const last={...first,findings:[{...finding,refs:[term,outside]}],limitations:[]}
+    const draft=JSON.stringify(first)+'\r\n', candidate=JSON.stringify(last)+'\n'
+    writeFileSync(draftFile,draft)
+    const pair=['preflight',id,'--draft-file',draftFile,'--pair','0:0']
+    const input=Buffer.from(candidate)
+    const full=JSON.parse(cli(pair,input))
+    const text=cli([...pair,'--format','note'],input)
+    for (const hidden of [term.quote,call.quote,outside.quote,finding.decision,first.limitations[0]])
+      assert.ok(!text.includes(hidden))
+    const note=JSON.parse(text.slice(text.indexOf('\n')+1))
+    const sha=s=>createHash('sha256').update(s).digest('hex')
+    assert.equal(note.requestId,id)
+    assert.equal(note.draftSha256,sha(draft))
+    assert.equal(note.candidateSha256,sha(candidate))
+    assert.deepEqual(note.errors,full.errors)
+    assert.deepEqual(note.progress,full.progress)
+    assert.deepEqual(note.limitations,{removed:1,added:0})
+    const [row]=note.changes
+    assert.deepEqual(row.removed,[['after',call.path,call.line]])
+    assert.equal(row.retained,1)
+    assert.deepEqual(row.added,mode==='daily' ? [['after',outside.path,outside.line]] : [])
+    assert.equal(row.delivered,mode==='daily' ? 'F1' : null)
+    assert.deepEqual(row.invalidAfter,full.changes[0].invalidAfter)
+    cli([...pair,'--format','note','--critique-file',draftFile],input,1)
+    assert.equal(JSON.parse(cli(['report',id])).status,'pending')
+  }
+})
