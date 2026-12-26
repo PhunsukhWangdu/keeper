@@ -1442,3 +1442,17 @@ test('unanswered goals and contrasts cannot look checked before binding', t=>{
     assert.doesNotMatch(md,/已核对引用原文/)
   }
 })
+
+test('contrasting behavior does not spend more bytes on flow when there is no new code to show', t=>{
+  const {repo,write,commit}=project(t)
+  write('settings.py','def permits(x):\n    return x > 0')
+  const base=commit()
+  write('settings.py','def permits(x):\n    return x >= 0')
+  const head=commit()
+  for(const suffix of ['',':trace']) for(const tip of [base,head]){
+    const args=['--lesson','scope:contrast'+suffix,'--format','prompt','--citation','quote']
+    const control=run(repo,base,tip,...args)
+    const candidate=run(repo,base,tip,...args,'--method','flow')
+    assert.ok(Buffer.byteLength(candidate)<=Buffer.byteLength(control))
+  }
+})

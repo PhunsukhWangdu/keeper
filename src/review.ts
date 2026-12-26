@@ -76,7 +76,8 @@ before=${range.before}，after=${range.after}。按这两个快照取证，不�
     : '独立审查 before 到 after 引入的问题。'
   const instructions = contrast
     ? '按 requested 核查新增及新可达问题。明示目标或改动直接涉及的契约未兑现也报，排除无关存量。逐项在 findings 写清当前后果，区分新增、存量未达或起因未定。不能用代码行新旧推断行为新旧。'
-      + (evidence.scopeInput.follow ? follow : evidence.scopeInput.method==='flow' ? flow : '')
+      // Flow saves at least 70 scope bytes. Its two gap notices can use 42.
+      + (evidence.scopeInput.follow ? follow : evidence.scopeInput.method==='flow' ? '核对写入和读回。' : '')
     : guidance
   const exercise = contrast
     ? '\n另在顶层给出一组关键行为对照 "contrast":{"pair":"具体输入甲乙","expected":"各自应得及依据","before":"基线分别怎样","after":"现在分别怎样及原因","refs":[],"unknown":[]}。引用规则同上，无法判定写入 unknown。零发现也给对照，发现问题仍须写进 findings。'

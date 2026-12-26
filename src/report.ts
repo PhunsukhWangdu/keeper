@@ -36,7 +36,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
         ...d.refs.map(r=>`有效引用　${r.side} ${r.path}:${r.line}　${r.quote}`)].join('\n'))
     }
     if (summary.errors && result.bound)
-      lines.push('', `重验请用 keeper replay ${id}，按新编号重新审查。原答保留，不覆盖。`)
+      lines.push('', `重验请用 keeper replay ${id}，按新编号重新审查。已保留核验记录，完整原答请在宿主留存。`)
     if (!result.bound) lines.push('回答未绑定，尚未核验引用。')
     else if (summary.verified) lines.push(`有 ${summary.verified} 次引用通过原文核验，业务关联仍需复核。`)
     else lines.push('没有通过原文核验的引用。')
