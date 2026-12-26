@@ -86,7 +86,9 @@ Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with
 
 Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare what the next reader sees after interruptions before and after a write. `rsi learn` checks the evidence for a missed issue locally. Only the investigation method needs to travel. The [pilot](docs/p7.md) retained one more serious issue and introduced a false alarm. This remains opt-in.
 
-## Scope of 0.7.0
+**Did the reviewer have the right evidence?** The desk confirms three maps. After a restart the print queue contains four. [Reproduce the two processes](docs/p8.md) and compare the original review with `--method edits` and the experimental `--method flow`. In three historical reviews, both options exposed 48 of 121 previously cited locations, up from 26. The extra search cost more Git calls and did not uncover additional historical citations. We kept the default.
+
+## Scope of 0.8.0
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 

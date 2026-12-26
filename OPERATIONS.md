@@ -47,6 +47,31 @@ k prefer PAIR both-wrong --note '两边都没有核实写入点'
 
 按实际裁决选用反馈命令。replay 新建请求，重新答复须采用新编号。过往模型和费用只记录宿主提供的部分。不要把独立评测输入、用户反馈或封存答案交给开发候选。对照同一个模型或不同模型时用 eval，每次把单份提示送到可信宿主隔离的独立上下文。不要让被评模型接触仓库、评分标准或另一份报告。
 
+### 判断是否需要多查
+
+先固定使用者能看到的结果、一个允许的例外和独立复现方法。例如柜台已确认数量，重启后打印单必须相符。允许省略默认份数。确认数为零时也试一次。以独立进程读取刚写好的内容，分开记录真实恢复和人工填好状态的测试。可在 Keeper 仓库运行[双进程样例](docs/p8.md)。样例用 `--base main --head variant-0 --contract README.md`，合理改动换成 `variant-1`。下列命令用于自己的项目，需有工作区改动。
+
+```bash
+k review --worktree --mode daily --citation quote --goal '重启后打印队列数量和最终确认数相同' --format prompt
+```
+
+按上面的日常流程回传和复核。看 `k rsi diagnose RUN`。如果发现是在日常补查中才找到且已独立复现，使用该发现的 confirmed 反馈序号。确实漏报才登记 missed。序号按本次报告 feedback 数组从 1 开始，含损坏占位。
+
+以下以第一条反馈已确认某项发现为例，独立复核者替换实际依据与合理例外。请保留本项目的日志和编号。
+
+```bash
+k rsi learn RUN <<'JSON'
+{"feedback":1,"method":"flow","basis":"退出后另一个进程读到四张，柜台确认三张","exception":"一人一张的默认数量允许省略"}
+JSON
+k rsi log
+```
+
+若选择 missed，另加 `refs`，例如 `[{"side":"after","path":"printing.py","quote":"    choices = load(folder)"}]`。必须引用真实快照中能定位的完整行。confirmed 自动取回原发现的所有引用，不接收外填引用。以上复盘涉及开发材料，不能挪来充当独立验证题。
+
+输出 `{"method":"edits"}` 时，在另一项目重新取证，只带上 `--method edits`。若为 `flow` 则仅试用 `--method flow`。若为 null，保留原方法。命令没有改变默认设置。查看日志中每行的 original、edits、flow 和 candidate，确认哪一步增加了哪些位置。不要复制私有路径、原答、案情和日志到新项目。
+
+在其他项目用同一个目标和契约，保持模型与选项不变，给各自隔离的评测会话一份 eval 材料。比较默认、edits、flow，按下文 `rsi methods` 登记。分别核对引用、原答、实际根因、严重漏报和合理改动上的误报。换模型或去掉辅助后重复对照。结果不明确时维持默认。[实测示例](docs/p8.md)
+
 ### 把定位交给 Keeper
 
 默认沿用 `--citation line`。试用 `--citation quote` 时只需选定修改前或修改后、文件路径和支持判断的原文。引用重复就再给相邻整行。位置、核验和报告由 Keeper 处理。[引用示例与边界](REFERENCE.md#按原文定位)
