@@ -1421,3 +1421,24 @@ test('a missed promise records which visible evidence survived without sharing p
   assert.equal(cli(repo,['rsi','learn',saved.id],{...data,refs:[{...a,line:9}]}).status,1)
   assert.equal(JSON.parse(cli(repo,['rsi','log']).stdout).events.length,1)
 })
+
+test('unanswered goals and contrasts cannot look checked before binding', t=>{
+  const {repo,write,commit}=project(t)
+  write('items.py','count = 1')
+  const base=commit()
+  write('items.py','count = 2')
+  const prompt=run(repo,base,commit(),'--mode','eval','--format','prompt','--goal','quantity','--goal','order','--lesson','scope:contrast')
+  const id=requestId(prompt)
+  const pending=()=>JSON.parse(cli(repo,['report',id]).stdout).progress
+  assert.equal(pending().uncheckedGoals,2)
+  assert.equal(pending().contrast,'unverified')
+  for(const input of ['{', {requestId:'another',findings:[],limitations:[]}]){
+    const output=JSON.parse(cli(repo,['answer',id],input).stdout)
+    assert.equal(output.progress.uncheckedGoals,2)
+    assert.equal(output.progress.verified,0)
+    assert.equal(output.progress.binding,'unbound')
+    assert.equal(pending().binding,'pending')
+    const md=cli(repo,['answer',id,'--format','markdown'],input).stdout
+    assert.doesNotMatch(md,/已核对引用原文/)
+  }
+})

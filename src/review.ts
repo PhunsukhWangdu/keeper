@@ -36,7 +36,7 @@ export function supportedVersion(value:string) {
 }
 
 // The effective check, including any explicit disable, owns the extra observation.
-function needsContrast(evidence:Evidence) {
+export function needsContrast(evidence:Pick<Evidence,'checks'>) {
   return evidence.checks.some(c=>c.contrast)
 }
 

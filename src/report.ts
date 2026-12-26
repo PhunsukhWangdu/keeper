@@ -37,9 +37,12 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
     }
     if (summary.errors && result.bound)
       lines.push('', `重验请用 keeper replay ${id}，按新编号重新审查。原答保留，不覆盖。`)
-    lines.push('已核对引用原文，业务关联仍需复核。')
+    if (!result.bound) lines.push('回答未绑定，尚未核验引用。')
+    else if (summary.verified) lines.push(`有 ${summary.verified} 次引用通过原文核验，业务关联仍需复核。`)
+    else lines.push('没有通过原文核验的引用。')
     literal(`模型（宿主声明） ${result.model ?? '未知'} · 费用未知 · 回传处理 ${result.responseWaitAndCheckMs} ms · ${result.finishedAt}`)
   }
+  if (summary.contrast && !result?.contrast) lines.push('行为对照尚未核实。')
   if (result?.contrast) {
     const c=result.contrast
     lines.push('## 行为对照 · 模型推演，未实测')
