@@ -252,6 +252,10 @@ export function bind(request:Request,text:string) {
   try { parsed=JSON.parse(text) } catch { throw new Error('invalid JSON') }
   const answer=object(parsed)
   if (answer.requestId!==request.id) throw new Error('Missing or mismatched requestId')
+  // In a revision, findings contains only additions. Accepting it as the
+  // full answer would silently discard every retained or edited claim.
+  if ('revision' in answer || 'changes' in answer)
+    throw new Error('A revision is not an answer. Use revise and submit only its answer field.')
   return answer
 }
 

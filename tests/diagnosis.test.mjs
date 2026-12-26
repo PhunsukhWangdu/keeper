@@ -419,3 +419,16 @@ test('a revision accounts for each draft claim once and cannot transfer to anoth
   assert.deepEqual(expanded.changes.map(c=>c.delivered),['F1','F1'])
   assert.equal(JSON.parse(cli(['report',id])).status,'pending')
 })
+
+test('a mixed revision cannot consume the request or pass as an empty final report', t=>{
+  const {cli,id,finding,draftFile}=review(t,'eval')
+  const draft={requestId:id,findings:[finding],limitations:[]}
+  writeFileSync(draftFile,JSON.stringify(draft))
+  const {revision}=JSON.parse(cli(['preflight',id,'--revise'],draft))
+  const reply={revision,changes:[{index:0,drop:[],add:[]}],findings:[],limitations:[]}
+  const mixed={requestId:id,...reply}
+  cli(['preflight',id],mixed,1)
+  assert.equal(JSON.parse(cli(['answer',id],mixed,1)).bound,false)
+  const {answer}=JSON.parse(cli(['revise',id,'--draft-file',draftFile],reply))
+  assert.equal(JSON.parse(cli(['answer',id],answer)).findings.length,1)
+})
