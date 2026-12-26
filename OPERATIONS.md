@@ -84,7 +84,7 @@ JSON
 k rsi log
 ```
 
-若选择 missed，另加 `refs`，例如 `[{"side":"after","path":"printing.py","quote":"    choices = load(folder)"}]`。必须引用真实快照中能定位的完整行。confirmed 自动取回原发现的所有引用，不接收外填引用。以上复盘涉及开发材料，不能挪来充当独立验证题。
+若选择 `missed`，可以[直接取回原观察的证据](#从原观察复盘)，例如在上面的 JSON 中加 `"observedIn":"goal 2"`。若要另交证据，改用 `refs`，例如 `[{"side":"after","path":"printing.py","quote":"    choices = load(folder)"}]`。必须引用真实快照中能定位的完整行。`confirmed` 自动取回原发现的所有引用，无需填写这两个字段。以上复盘涉及开发材料，不能挪来充当独立验证题。
 
 输出 `{"method":"edits"}` 时，在另一项目重新取证，只带上 `--method edits`。若为 `flow` 则仅试用 `--method flow`。若为 null，保留原方法。命令没有改变默认设置。查看日志中每行的 original、edits、flow 和 candidate，确认哪一步增加了哪些位置。不要复制私有路径、原答、案情和日志到新项目。
 

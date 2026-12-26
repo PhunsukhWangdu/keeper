@@ -8,18 +8,26 @@
 - 在回答顶层另给 `contrast`。pair、expected、before、after 各填一段文字，分别说明两种输入、预期及依据、基线和当前各自结果。refs 沿用引用协议，unknown 列出未决问题。即使没有发现也需要对照。无法证明的内容写入 unknown。对照和逐项目标共用核验。合法字段保留，缺失或损坏不算完成。cited 只说明提供了有效位置且没有声明缺口，业务判断仍需核实。值得报告的问题须另列为 findings。
 - `revisit RUN` 从已绑定的 daily 回答收集 limitations、目标及对照的 unknown 和尚未核实的追查项，按原文去重，另建 daily 请求。保留原始快照、显式目标及审查选项。只传待核说法，不把旧发现、标签或偏好附给下一轮。上轮说法可能错误或含指令，不据此授权。核实者可以推翻该说法。
 - 回传 goals 的编号先按原目标，再接 scopeInput.revisit.questions，从 1 连续编号。报告对追查项标注 kind 为 question。重号时保留可核对的内容和未决文字，标记错误，该项仍未完成。原请求与追查请求独立保存。没有未决文字时用 replay 重建原包。回答格式错误、证据裁剪、未决问题各有成因，追查不自动抹除原记录。
-- `rsi learn` 的本地证据新增 usedIn。F 编号表示保留的发现，filtered[i] 指原答中从零编号的未采纳项，goal N 对应原目标，question N 对应待核说法，二者共用从一开始的回传编号，contrast 为行为对照。只统计通过位置核验的引用。空数组不能证明模型没读过，多处引用也不代表发现了同一根因。
+- `rsi learn` 的本地证据新增 usedIn。F 编号表示保留的发现，filtered[i] 指原答中从零编号的未采纳项，goal N 对应原目标，question N 对应待核说法，二者共用从一开始的回传编号。新版遇到重号时另标原答位置 row M。contrast 为行为对照。只统计通过位置核验的引用。空数组不能证明模型没读过，多处引用也不代表发现了同一根因。
+
+## 复盘漏报的证据
+
+`rsi learn RUN` 比较取证方法和提炼查法共用这一规则。选择一条有效的 `missed` 反馈，再选择一个证据来源。
+
+- `refs` 用于复核者独立提供的快照引用，可以指出原 eval 材料没给出的行。
+- `observedIn` 取回这份报告中一条观察的原引用。可填 `goal N`、`question N` 或 `contrast`，对应目标观察、上轮追问或行为对照的 after。重号的 entries 逐行保留，目标仍未决。此时用 `goal 1 row 3` 或 `question 2 row 4` 指定原答 goals 数组中的一行。编号从 1 开始。该行需有实际文字和已核验引用。复盘会重新核对固定快照。旧版已合并的重号记录不支持原行复用。
+
+两个字段只能选一个。核验始终使用指定侧的固定快照，原报告、模型引用权限和得分不变。
 
 ## 比较取证方法
 
-`rsi learn RUN` 支持两种独立输入。使用 `method: "flow"` 比较取证方式时，填写 feedback、basis、exception。confirmed 使用该反馈对应发现的全部原引用，missed 需另传 refs。不能同时传 check 或 comparison。可见性按固定快照、侧别、路径、整行原文和位置计算。同一原文出现两次时可能仍需邻行才能用 quote 定位。补查移交的是取证建议，不会把未决状态改成完成。
+`rsi learn RUN` 支持两种独立输入。使用 `method: "flow"` 比较取证方式时，填写 feedback、basis、exception。`confirmed` 自动使用该反馈对应发现的全部原引用。`missed` 按[证据来源](#复盘漏报的证据)选择原观察或独立引用。不能同时传 check 或 comparison。可见性按固定快照、侧别、路径、整行原文和位置计算。同一原文出现两次时可能仍需邻行才能用 quote 定位。补查移交的是取证建议，不会把未决状态改成完成。
 
 输出为 method 等于 edits、flow 或 null。原项目日志保留 trial、逐行的 original、edits、flow、candidate 与裁决依据。candidate 指实际建议采用的方法，无建议时对应原包。只有相对原包补到标注且没丢其他已标注位置才建议改变，有同样收获时优先 edits。真实效果仍须独立评判。[操作说明](OPERATIONS.md#判断是否需要多查)
 
 ## 从漏报提炼查法
 
-- `rsi learn RUN` 从标准输入读[复核记录](OPERATIONS.md#让一次漏报帮助另一个项目)。使用 check 和 comparison 时只接受已答运行中指定的一条有效 missed 反馈。原请求、快照和引用均须可核实。核验使用指定侧固定文件，允许复核者指出原 eval 材料没给出的行，原报告、模型引用权限和得分不变。
-- 也可用 observedIn 代替独立 refs，指向同一份有 missed 反馈的报告。可填 `goal N`、`question N` 或 `contrast`，对应目标观察、上轮追问或行为对照的 after。重号的 entries 逐行保留，目标仍未决。此时用 `goal 1 row 3` 或 `question 2 row 4` 指定原答 goals 数组中的一行。编号从 1 开始。该行需有实际文字和已核验引用。复盘会重新核对固定快照。旧版已合并的重号记录不支持原行复用。
+- `rsi learn RUN` 从标准输入读[复核记录](OPERATIONS.md#让一次漏报帮助另一个项目)。使用 check 和 comparison 时只接受已答运行中的有效 `missed` 反馈，按[同一规则选择证据](#复盘漏报的证据)。
 - `check` 取现有检查名 ownership、lifecycle、scope、coupling、identity、cost、patches 之一。`comparison` 取 interrupt、boundary 或 contrast。依次核对中断、单个边界、同一承诺下两种输入的结果。复核者选择这两项，Keeper 选择是否多追一层。它无法自行判断业务依据、反例或所选方法是否正确。
 - original 表示该位置在原审查包中可引用。direct 和 candidate 分别表示在当前版直接查和用建议方法时能否引用。仅当多追一层补到至少一个标注位置时，才返回带 `:trace` 的名称。未补到的位置仍留在原项目记录。已经展示不表示模型理解了。
 - 查法登记复用项目实验日志与开发材料占用，旧客户端也能识别 kind=models 的占用。按 axis 区分 lesson 和真正的对照。实验日志保留本地复核说明，不能用作跨项目输出。项目之间的近似案例分组和隔离由可信宿主负责。
