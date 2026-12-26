@@ -458,3 +458,20 @@ test('a confirmed result can teach the loss of one anchor even when another anch
   assert.notEqual(JSON.parse(cli(learn,{...incident,feedback:3})).trial,'revise')
   assert.equal(JSON.parse(cli(['rsi','log'])).events.at(-1).result.chain.draft.revision.removed,null)
 })
+
+test('ambiguous JSON cannot silently remove evidence or a limitation', t=>{
+  const {cli,id,finding,draftFile}=review(t,'eval')
+  const draft={requestId:id,findings:[finding],limitations:['contains "key": and a backslash \\']}
+  writeFileSync(draftFile,JSON.stringify(draft))
+  const {revision}=JSON.parse(cli(['preflight',id,'--revise'],draft))
+  const revise=['revise',id,'--draft-file',draftFile]
+  const text=JSON.stringify({revision,changes:[{index:0,drop:[1],add:[],why:'wrong branch'}],findings:[],limitations:[]})
+  const raw=Buffer.from(JSON.stringify(draft).replace('"refs":','"r\\u0065fs":[],"refs":'))
+  cli(['preflight',id,'--revise'],raw,1)
+  assert.equal(JSON.parse(cli(['answer',id],raw,1)).bound,false)
+  for (const input of [text.replace('"add":[]','"add":["bad"],"add":[]'),
+      text.replace('"limitations":[]','"limitations":["unknown"],"limitations":[]'),
+      text.replace('[1]','[1e-400]'),text.replace('[1]','[1.0000000000000000001]')]) cli(revise,Buffer.from(input),1)
+  const expanded=JSON.parse(cli(revise,Buffer.from(text.replace('[1]','[10e-1]'))))
+  assert.deepEqual(expanded.answer.findings[0].refs,[finding.refs[0]])
+})

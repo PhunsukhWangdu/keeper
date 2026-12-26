@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { message } from './messages.js'
 import type { Readable } from 'node:stream'
 import { constants, realpathSync } from 'node:fs'
 import { open } from 'node:fs/promises'
@@ -156,7 +157,7 @@ async function main() {
   const store = openStore(repo)
   try {
     if (command === 'rsi') {
-      const data = ['diagnose','coverage','log'].includes(id) ? {} : JSON.parse(await response())
+      const data = ['diagnose','coverage','log'].includes(id) ? {} : id==='learn' ? message(await response(process.stdin,true)) as Record<string,unknown> : JSON.parse(await response())
       if (id==='learn') {
         // Read each original input under its own bound. Only a host option
         // can name a file, never a field in the submitted incident.

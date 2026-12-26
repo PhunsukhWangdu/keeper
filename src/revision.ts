@@ -1,3 +1,4 @@
+import { message } from './messages.js'
 import { createHash } from 'node:crypto'
 import { distinctPositions, positionKey } from './citations.js'
 import { progress } from './diagnosis.js'
@@ -65,7 +66,7 @@ export function difference(before?:Row,after?:Row) {
 // No storage or inference here. Only the normal answer path can commit.
 export function revise(request:Request,context:ReturnType<typeof restore>,raw:string,reply:string) {
   const draft=bind(request,raw)
-  const proposed=fields(JSON.parse(reply),['revision','changes','findings','limitations','goals','contrast'])
+  const proposed=fields(message(reply),['revision','changes','findings','limitations','goals','contrast'])
   if (revisionKey(request,raw)!==proposed.revision) throw new Error('Revision does not match this request and draft')
   const {changes,findings,limitations,goals,contrast}=proposed
   const rows=draft.findings

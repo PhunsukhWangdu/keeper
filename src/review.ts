@@ -1,3 +1,4 @@
+import { message } from './messages.js'
 import { citations, distinctPositions, positionKey, type VerifiedPosition, type CitationMode } from './citations.js'
 import { identifiers, showIds } from './identifiers.js'
 import { compact, windows, plain } from './windows.js'
@@ -249,7 +250,10 @@ export function hasBasis(refs:{side:Side;path:string}[],contract?:string) {
 
 export function bind(request:Request,text:string) {
   let parsed:unknown
-  try { parsed=JSON.parse(text) } catch { throw new Error('invalid JSON') }
+  try { parsed=message(text) } catch (e) {
+    if (e instanceof SyntaxError) throw new Error('invalid JSON')
+    throw e
+  }
   const answer=object(parsed)
   if (answer.requestId!==request.id) throw new Error('Missing or mismatched requestId')
   // In a revision, findings contains only additions. Accepting it as the
