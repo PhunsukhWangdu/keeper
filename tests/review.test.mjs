@@ -1300,3 +1300,36 @@ test('follow-up searches keep earlier locations and distinguish a read from a us
   const budget=JSON.parse(cli(repo,['rsi','coverage',short.id]).stdout)
   assert.ok(budget.candidateBytes<=budget.baselineBytes)
 })
+
+test('a confirmed daily finding can teach retrieval without being reclassified as a miss', t=>{
+  const {repo,write,commit}=project(t)
+  write('counter.js','import {publish} from "./dispatch.js"\nexport function note() { publish(1) }')
+  write('dispatch.js','import {bump} from "./archive.js"\nexport function publish(n) { bump(n) }')
+  write('archive.js','let hits=0\nexport function bump(n) { hits+=n }')
+  const base=commit()
+  write('counter.js','import {publish} from "./dispatch.js"\nexport function note() { publish(1); publish(1) }')
+  const head=commit()
+  const refs=[{side:'after',path:'archive.js',quote:'export function bump(n) { hits+=n }'},
+    {side:'after',path:'counter.js',quote:'export function note() { publish(1); publish(1) }'}]
+  const found=respond(repo,base,head,'daily',{findings:[{decision:'duplicate',scenario:'increment',
+    impact:'twice',refs}],limitations:[]},'--citation','quote')
+  const learn=data=>cli(repo,['rsi','learn',found.id],data)
+  const caseData={method:'flow',feedback:1,basis:'private observation',exception:'explicit replay'}
+  assert.equal(learn(caseData).status,1)
+  assert.equal(cli(repo,['feedback',found.id,'confirmed','--finding','F1']).status,0)
+  assert.equal(learn({...caseData,refs}).status,1)
+  assert.deepEqual(JSON.parse(learn(caseData).stdout),{method:'flow'})
+  const receipt=JSON.parse(cli(repo,['rsi','log']).stdout).events[0].result
+  assert.equal(receipt.entry.kind,'confirmed')
+  assert.equal(receipt.entry.finding,'F1')
+  assert.ok(receipt.evidence.some(r=>r.path==='archive.js' && !r.original && r.candidate))
+  assert.equal(JSON.parse(cli(repo,['rsi','diagnose',found.id]).stdout).baseline.missedReports,0)
+
+  const miss=respond(repo,base,head,'eval',{findings:[],limitations:[]})
+  assert.equal(cli(repo,['feedback',miss.id,'missed','--note','Missed the second effect']).status,0)
+  const retry=data=>cli(repo,['rsi','learn',miss.id],{...caseData,...data})
+  assert.equal(retry({refs:[{...refs[0],line:1}]}).status,1)
+  assert.deepEqual(JSON.parse(retry({refs:[refs[1]]}).stdout),{method:null})
+  assert.deepEqual(JSON.parse(retry({refs}).stdout),{method:'flow'})
+  assert.deepEqual(JSON.parse(cli(repo,['report',miss.id]).stdout).findings,[])
+})

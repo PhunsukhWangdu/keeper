@@ -99,7 +99,7 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     const key = fingerprint(signals(changes))
     record({id,time,kind:'models',axis:'lesson',key,result})
     // The receipt is local. Only a closed set of operations can travel.
-    return {lesson:result.lesson}
+    return 'method' in result ? {method:result.method} : {lesson:result.lesson}
   }
   if (action === 'models' || action === 'methods') {
     const {changes,result} = compareReports(store,repo,action,data)

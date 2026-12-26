@@ -6,40 +6,64 @@ import { restore, version } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 import { windows } from './windows.js'
 
-// Independent adjudication after a miss. The host supplies the behavioral
+// Independent adjudication after a review. The host supplies the behavioral
 // reason and a legitimate counterexample. Keeper measures only evidence access.
 export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Local|undefined,
     data:Record<string,unknown>) {
-  const {feedback,check,comparison,basis,exception,refs} = data
+  const {feedback,check,comparison,basis,exception,refs,method} = data
   const entry = typeof feedback==='number' && Number.isSafeInteger(feedback) ? run.feedback[feedback-1] : undefined
-  if (!entry || !('kind' in entry) || entry.kind!=='missed') throw new Error('Expected a missed feedback entry')
+  if (!entry || !('kind' in entry)) throw new Error('Expected valid feedback')
   if (typeof basis!=='string' || !basis.trim() || typeof exception!=='string' || !exception.trim())
     throw new Error('Provide independent grounds and a legitimate exception')
-  if (typeof check!=='string' || typeof comparison!=='string' || check.includes(':') || comparison.includes(':'))
-    throw new Error('Expected check and comparison names')
-  const name = check+':'+comparison
-  lesson(name)
-  if (!Array.isArray(refs) || !refs.length) throw new Error('Cite the missed evidence')
   const {request} = run
   const {evidence,read} = restore(repo,request,local)
   const {scopeInput,range,contract} = evidence
   const index = citations(read).index
   const original = index(windows(evidence))
-  // These are host-supplied snapshot labels, never additions to an eval
-  // answer. Verify the whole location even if the packet did not show it.
-  const labels = refs.map(ref=>original.resolve(ref,'quote',false))
-  function measure(candidate:string) {
-    const packet = collect(repo,range.base,range.after,contract?.path,
-      {...scopeInput,lesson:candidate},local).evidence
+  const receipt = {version,source:request.id,digest:request.digest,feedback,entry,basis,exception}
+
+  // Reuse the finding's own verified locations for a retrieval gap. Only a
+  // separately adjudicated miss needs the host to supply missing locations.
+  const locations = () => {
+    if (entry.kind==='confirmed' && method==='flow' && refs===undefined) {
+      const finding = run.result?.findings.find(f=>f.id===entry.finding)
+      if (finding?.refs.length) return finding.refs.map(ref=>original.resolve(ref,'line',false))
+    }
+    if (entry.kind!=='missed' || !Array.isArray(refs) || !refs.length)
+      throw new Error('Expected a confirmed finding or a missed issue with independent citations')
+    return refs.map(ref=>original.resolve(ref,'quote',false))
+  }
+  const labels = locations()
+  function measure(options:typeof scopeInput) {
+    const packet = collect(repo,range.base,range.after,contract?.path,options,local).evidence
     const view = index(windows(packet))
     return labels.map(label=>view.resolve(label,'line',false).visible)
   }
-  const direct = measure(name)
-  const extended = direct.every(Boolean) ? direct : measure(name+':trace')
-  const trace = extended.some((shown,i)=>shown && !direct[i])
-  const result = {version,source:request.id,digest:request.digest,feedback,entry,basis,exception,
-    lesson:trace ? name+':trace' : name,
+  if (method!==undefined) {
+    if (method!=='flow' || check!==undefined || comparison!==undefined)
+      throw new Error('Compare flow separately from check lessons')
+    // Compare the cheaper edit windows first. Do not attribute a gain to
+    // following links if sharing the changed text alone already supplies it.
+    const baseline = labels.map(l=>l.visible)
+    const edits = measure({...scopeInput,method:'edits'})
+    const linked = measure({...scopeInput,method})
+    const improves = (a:boolean[],b:boolean[])=>b.some((v,i)=>v && !a[i]) && a.every((v,i)=>!v || b[i])
+    const suggested = improves(baseline,edits) ? (improves(edits,linked) ? method : 'edits')
+      : improves(baseline,linked) ? method : null
+    const result = {...receipt,trial:method,method:suggested,
+      evidence:labels.map(({visible,...location},i)=>({...location,original:visible,edits:edits[i],flow:linked[i],
+        candidate:suggested===method ? linked[i] : suggested==='edits' ? edits[i] : visible}))}
+    return {changes:evidence.changes,result}
+  }
+  if (typeof check!=='string' || typeof comparison!=='string' || check.includes(':') || comparison.includes(':'))
+    throw new Error('Expected check and comparison names')
+  const name = check+':'+comparison
+  lesson(name)
+  const direct = measure({...scopeInput,lesson:name})
+  const extended = direct.every(Boolean) ? direct : measure({...scopeInput,lesson:name+':trace'})
+  const trace = extended.some((shown,i)=>shown && !direct[i]) && direct.every((shown,i)=>!shown || extended[i])
+  const result = {...receipt,lesson:trace ? name+':trace' : name,
     evidence:labels.map(({visible,...location},i)=>({...location,original:visible,
-      direct:direct[i],candidate:extended[i]}))}
+      direct:direct[i],candidate:trace ? extended[i] : direct[i]}))}
   return {changes:evidence.changes,result}
 }
