@@ -164,6 +164,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   // description of a link, never the space of an earlier code window.
   const edited = scope.method ? extend(packet,hints,scope.method==='numbered') : undefined
   const omitted:Window[] = []
+  let limited=false
   function supplement() {
     if (!files) return edited
     const links = flow(files, changed, names=>git.search(local ? range.before : range.after,names)
@@ -177,9 +178,8 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
         for (const reason of reasons) gaps.delete(reason)
         trace.push({path,state:source?'read':'skipped',reason:reasons.join(', ') || undefined})
     })
-    const extra = extend({...packet,extra:edited},links.hints,false,omitted)
-    if (links.limited || trace.some(r=>r.reason)) gaps.add('Flow incomplete')
-    return extra
+    limited=links.limited || trace.some(r=>r.reason)
+    return extend({...packet,extra:edited},links.hints,false,omitted)
   }
   const extra = supplement()
   if (next.size) search(next,true)
@@ -187,6 +187,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   if (files) {
     const covered = coverageOf({...packet,extra})
     if (omitted.some(w=>!covered(w,w.start))) gaps.add('Flow budget exhausted')
+    if (limited) gaps.add('Flow incomplete')
     const clipped = [...related.map(r=>r.excerpt),...(extra ?? [])].filter(w=>w.clipped)
     partial = [...new Set(clipped.map(w=>w.side+':'+w.path))].some(key=>{
       const file = files.get(key)
