@@ -24,7 +24,7 @@ export function currentFormat(citation:string='line'):Format {
 }
 const formats:Format[] = [
   currentFormat(), currentFormat('quote'), currentFormat('id'),
-  ...['0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
+  ...['0.13.0','0.12.0','0.11.0'].flatMap(version=>['line','quote','id'].map(citation=>({...currentFormat(citation),version}))),
   {...currentFormat('line'),version:'0.9.1'}, {...currentFormat('quote'),version:'0.9.1'},
   {...currentFormat('line'),version:'0.9.0'}, {...currentFormat('quote'),version:'0.9.0'},
   {...currentFormat('line'),version:'0.8.0'}, {...currentFormat('quote'),version:'0.8.0'},
@@ -230,6 +230,11 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+export function statement(item:unknown) {
+  const finding=object(item)
+  return {decision:string(finding.decision),scenario:string(finding.scenario),impact:string(finding.impact)}
+}
+
 // Both reporting and comparison treat citations as a set.
 export function findingKey(f: { decision:string; scenario:string; impact:string; refs:VerifiedPosition[] }) {
   const locations=f.refs.map(positionKey)
@@ -328,8 +333,7 @@ export function check({ evidence, read, format, paths }: ReturnType<typeof resto
         return !prior ? 'unknown' : prior.has(r.quote) ? 'existing' : 'new'
       })
       const origin = deltas.length && deltas.every(d => d === deltas[0]) ? deltas[0] : 'unknown'
-      return { decision: string(finding.decision), scenario: string(finding.scenario),
-        impact: string(finding.impact), refs, verdict: supported && protocol!=='id' && !needsChain(evidence) ? 'risk' : 'question', origin }
+      return { ...statement(finding), refs, verdict: supported && protocol!=='id' && !needsChain(evidence) ? 'risk' : 'question', origin }
     } catch (error) {
       diagnostics.push({index,...inspected})
       throw error

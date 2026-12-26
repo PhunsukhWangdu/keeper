@@ -324,3 +324,52 @@ test('before delivery each draft row sees only its own verified evidence, includ
   assert.equal(final.findings[0].verdict,'question')
   cli(cmd,draft,1)
 })
+
+test('one isolated reader sees only that draft claim and its verified lines, never the full task', t=>{
+  const {write,review,cli,storage}=project(t,'def previous(first): return 1\n')
+  write('def calculate(first): return 0\nlabel = "unseen"\n')
+  const {id,packet}=review('--worktree','--intent','private intent','--goal','private goal')
+  const [now,other]=packet.changes[0].versions.find(v=>v.side==='after').text.split('\n').map(l=>l.split(' ')[0])
+  const broken=finding([now,now,'invalid-draft-label'])
+  const second={...finding([other]),decision:'second issue'}
+  const draft={requestId:id,findings:[null,broken,second,broken],limitations:['private limit'],
+    goals:[{goal:1,observation:'private note',refs:[other],unknown:[]}]}
+  const check=['preflight',id]
+  const previous=cli(['report',id])
+  const isolate=i=>JSON.parse(cli([...check,'--isolate',String(i)],draft))
+  const first=isolate(1)
+  assert.equal(first.index,1)
+  for (const value of [broken.decision,broken.scenario,broken.impact,'def calculate(first): return 0'])
+    assert.ok(first.prompt.includes(value),value)
+  for (const value of ['second issue','private','unseen','terms.md','previous',now,other,id,'invalid-draft-label',first.ticket])
+    assert.ok(!first.prompt.includes(value),value)
+  assert.equal(first.prompt.split('def calculate').length,2)
+  assert.equal(first.prompt,isolate(3).prompt)
+  assert.notEqual(first.ticket,isolate(3).ticket)
+  for (const bad of ['0','4','-1','1.5',''])
+    cli([...check,'--isolate',bad],draft,1)
+  const file=join(storage,'replies.json')
+  const back=[...check,'--format','prompt','--critique-file',file]
+  const gap={index:1,ticket:first.ticket,reply:{state:'gap',role:'trigger',
+    reason:'unclear caller',alternative:'another branch handles it',seek:'trace the dispatch'}}
+  const unknown={index:2,ticket:isolate(2).ticket,reply:{state:'unknown',reason:'unclear charge'}}
+  writeFileSync(file,JSON.stringify([unknown,gap]))
+  const prompt=cli(back,draft)
+  assert.ok(prompt.includes(JSON.stringify(packet)) && prompt.includes(JSON.stringify(JSON.stringify(draft))))
+  assert.ok(prompt.includes(gap.reply.seek) && prompt.includes(unknown.reply.reason))
+  assert.ok(!prompt.includes(first.ticket))
+  assert.equal(isolate(1).prompt,first.prompt)
+  cli(back,{...draft,limitations:[]},1)
+  cli([...back,'--control'],draft,1)
+  cli([...check,'--isolate','1','--format','prompt'],draft,1)
+  for (const bad of [[],[gap,gap],[{...gap,index:3}],[gap,{...unknown,ticket:'other'}],
+    [{...gap,reply:{...gap.reply,role:'other'}}],[{...gap,reply:{state:'gap',reason:'thin'}}]]) {
+    writeFileSync(file,JSON.stringify(bad))
+    cli(back,draft,1)
+  }
+  assert.equal(cli(['report',id]),previous)
+  const final=JSON.parse(cli(['answer',id],draft,1))
+  assert.equal(final.findings.length,1)
+  assert.equal(final.findings[0].decision,second.decision)
+  cli([...check,'--isolate','1'],draft,1)
+})
