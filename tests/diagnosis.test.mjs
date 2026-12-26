@@ -7,6 +7,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 function review(t, mode, ...opts) {
+  return delivery(t, mode, '', ...opts)
+}
+
+function delivery(t, mode, preamble, ...opts) {
   const dir = mkdtempSync(join(tmpdir(), 'keeper explanation-'))
   t.after(() => rmSync(dir, { recursive:true, force:true }))
   const repo = join(dir,'repo')
@@ -17,11 +21,11 @@ function review(t, mode, ...opts) {
   const end = '# First delivery includes pickup.'
   writeFileSync(join(repo,'terms.md'), term)
   writeFileSync(join(repo,'rule.py'), 'def fee(n):\n    return max(0, n - 1)\n' + '# note\n'.repeat(13) + end)
-  writeFileSync(join(repo,'bill.py'), 'total = fee(count)')
+  writeFileSync(join(repo,'bill.py'), preamble+'total = fee(count)')
   git('-C',repo,'add','.')
   git('-C',repo,'commit','-qm','base')
   const changed = 'total = fee(count + 1)'
-  writeFileSync(join(repo,'bill.py'), changed)
+  writeFileSync(join(repo,'bill.py'), preamble+changed)
   function cli(args, input, status=0, timeout) {
     const reply = spawnSync(process.execPath, ['dist/cli.js',...args,'--repo',repo],
       { env, encoding:'utf8', input:Buffer.isBuffer(input) ? input : JSON.stringify(input), timeout })
@@ -34,7 +38,7 @@ function review(t, mode, ...opts) {
   const id = prompt.match(/"requestId":"([^"]+)"/)[1]
   const finding = {decision:'extra fee',scenario:'first delivery',impact:'charged once',refs:[
     {side:'before',path:'terms.md',line:1,quote:term},
-    {side:'after',path:'bill.py',line:1,quote:changed},
+    {side:'after',path:'bill.py',line:preamble.split('\n').length,quote:changed},
   ]}
   const outside = {side:'after',path:'rule.py',line:16,quote:end}
   return {cli,id,finding,outside,draftFile:join(dir,'draft.json')}
@@ -337,7 +341,7 @@ test('the isolated reader sees exact indentation from the frozen line, never a n
 })
 
 test('a historical draft can suggest backtracking only where a visible clue reaches missing evidence in that claim', t=>{
-  const {cli,id,finding,draftFile}=review(t,'eval')
+  const {cli,id,finding,draftFile}=delivery(t,'eval','from rule import fee\n')
   const [rule,call]=finding.refs
   const value={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
   const other={...finding,decision:'Separate observation',refs:[rule,value]}
@@ -363,4 +367,11 @@ test('a historical draft can suggest backtracking only where a visible clue reac
   assert.equal(second.gained,null)
   assert.deepEqual(third.linked,[])
   assert.equal(cli(['report',id]),before)
+})
+
+test('one same-named function in another file does not establish a call', t=>{
+  const {cli,id,finding}=review(t,'eval')
+  const draft={requestId:id,findings:[finding],limitations:[]}
+  const {backtrack}=JSON.parse(cli(['preflight',id,'--backtrack'],draft))
+  assert.ok(!backtrack.links.some(edge=>edge.call))
 })

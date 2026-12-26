@@ -462,3 +462,31 @@ test('a lookup uses the import in its own function, regardless of sibling order'
     }
   }
 })
+
+test('a parameter and a block-local value cannot borrow the implementation or writes outside their scope', t=>{
+  const {base,write,commit,cli}=project(t,'')
+  write('export function convert(n) { return n / 2 }\n','raw.ts')
+  write([
+    "import {convert} from './raw'",
+    'export function read(n: number) {',
+    '  const value = convert(n)',
+    '  if (n) {',
+    '    const value = 99',
+    '    console.log(value)',
+    '  }',
+    '  return value',
+    '}',
+    'export function debug({convert}) {',
+    '  return convert(4)',
+    '}',
+  ].join('\n'),'entry.ts')
+  const task=cli(['review','--base',base,'--head',commit(),'--format','prompt','--mode','eval'])
+  const requestId=task.match(/"requestId":"([^"]+)"/)[1]
+  const draft={requestId,findings:[],limitations:[]}
+  const {backtrack}=JSON.parse(cli(['preflight',requestId,'--backtrack'],draft))
+  const at=n=>backtrack.links.find(row=>row.at[0]==='entry.ts' && row.at[1]===n)
+  assert.deepEqual(at(8).from,[['entry.ts',3]])
+  assert.deepEqual(at(6).from,[['entry.ts',5]])
+  assert.ok(at(3).call.some(([path])=>path==='raw.ts'))
+  assert.equal(at(11)?.call,undefined)
+})
