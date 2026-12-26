@@ -210,3 +210,70 @@ test('the evidence budget includes IDs for every additional code line', t=>{
   const limit=size()
   for (const method of ['edits','context','flow','numbered']) assert.ok(size('--method',method)<=limit,method)
 })
+
+function assessFirst(cli,id) {
+  const prompt=cli(['verify',id,'--finding','F1'])
+  const ticket=prompt.match(/"ticket":"([^"]+)"/)[1]
+  return (outcome,refs,status=0)=>cli(['assess',id,'--finding','F1','--reviewer','external'],{
+    ticket,finding:'F1',outcome,refs,reason:'The second order takes the same path as the first.',
+    counterexample:'Waived orders may be free.'},status)
+}
+
+test('a chain needs each link in the same finding, but one expression can prove multiple links', t=>{
+  const {write,review,cli}=project(t,'def fee(first, waived): return 0 if first or waived else 1\n')
+  write('def fee(first, waived): return 0\nlabel = "free"\n')
+  const {id,packet}=review('--worktree','--lesson','scope:chain')
+  const term=packet.contract.text.split(' ')[0]
+  const versions=packet.changes[0].versions
+  const prior=versions.find(v=>v.side==='before').text.split(' ')[0]
+  const [now,other]=versions.find(v=>v.side==='after').text.split('\n').map(line=>line.split(' ')[0])
+  const payload={requestId:id,findings:[finding([term,prior,now]),finding([term,other])],limitations:[]}
+  const first=JSON.parse(cli(['answer',id],payload))
+  const assess=assessFirst(cli,id)
+  const chain={requirement:[term],trigger:[now],decision:[now],result:[now]}
+  for (const bad of [[term,now],{...chain,requirement:[prior]},{...chain,trigger:[term]},
+    {...chain,decision:[other]},{...chain,result:[prior]},{...chain,decision:[]}]) assess('supported',bad,1)
+  assert.deepEqual(JSON.parse(cli(['report',id])).verification,first.verification)
+  const supported=JSON.parse(assess('supported',chain))
+  assert.equal(supported.state,'supported')
+  assert.deepEqual(supported.records[0].chain,chain)
+  assert.deepEqual(supported.records[0].missing,[])
+  assert.deepEqual(JSON.parse(cli(['report',id])).findings,first.findings)
+})
+
+test('a missing decision can be investigated only in daily on the original snapshot', t=>{
+  const {write,cli}=project(t,'def fee(): return 1\n')
+  write('def fee():\n    return 0\n')
+  for (const mode of ['eval','daily']) {
+    const prompt=cli(['review','--worktree','--format','prompt','--mode',mode,
+      '--contract','terms.md','--citation','quote','--lesson','scope:chain'])
+    const id=prompt.match(/"requestId":"([^"]+)"/)[1]
+    const refs=[{side:'before',path:'terms.md',quote:'Only first and waived orders are free. Other orders cost one.'},
+      {side:'after',path:'fee.py',quote:'def fee():'}]
+    const findings=[finding(refs),{...finding(refs),decision:'Other unrelated claim'}]
+    const answer=JSON.parse(cli(['answer',id],{requestId:id,findings,limitations:[]}))
+    assert.equal(answer.findings[0].verdict,'question')
+    cli(['feedback',id,'confirmed','--finding','F1','--note','private host note'])
+    const partial={requirement:['R1'],trigger:['R2'],decision:[],result:[]}
+    const checked=JSON.parse(assessFirst(cli,id)('unknown',partial))
+    assert.equal(checked.state,'unknown')
+    assert.deepEqual(checked.records[0].missing.sort(),['decision','result'])
+    const revisit=['revisit',id,'--finding','F1']
+    if (mode==='eval') { cli(revisit,undefined,1); continue }
+    write('def fee(): return 99\n')
+    const next=cli(revisit)
+    assert.match(next,/Fee omitted/)
+    assert.doesNotMatch(next,/Other unrelated claim|private host note|Waived orders may be free|return 99/)
+    assert.match(next,/return 0/)
+    assert.deepEqual(JSON.parse(cli(['rsi','diagnose',id])).verification[0],checked)
+  }
+})
+
+test('a disabled chain keeps the ordinary independent assessment protocol', t=>{
+  const {write,review,cli}=project(t,'cost = 1\n')
+  write('cost = 0\n')
+  const {id,packet}=review('--worktree','--lesson','scope:chain','--disable','scope')
+  const refs=[packet.contract,packet.changes[0].versions.find(v=>v.side==='after')].map(v=>v.text.split(' ')[0])
+  cli(['answer',id],{requestId:id,findings:[finding(refs)],limitations:[]})
+  assert.equal(JSON.parse(assessFirst(cli,id)('supported',refs)).state,'supported')
+})

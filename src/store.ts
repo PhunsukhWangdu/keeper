@@ -9,6 +9,7 @@ import { preferences } from './preferences.js'
 import { tasks } from './tasks.js'
 import { indexer } from './indexing.js'
 import { repository } from './git.js'
+import { needsChain } from './review.js'
 import { claimTicket, support, type Assessment, type AssessmentRow } from './assessment.js'
 import type { Feedback, Request, Result } from './review.js'
 
@@ -112,7 +113,7 @@ export function openStore(repo: string) {
     try {
       const notes=run.result?.bound ? feedback(id) : []
       const records=findings.length ? assessments(run) : []
-      const verification=citation==='id' || records.length ? support(findings,records,notes) : undefined
+      const verification=citation==='id' || needsChain(run.request.evidence) || records.length ? support(findings,records,notes) : undefined
       return {...run,feedback:notes,verification}
     } finally { db.exec('COMMIT') }
   }

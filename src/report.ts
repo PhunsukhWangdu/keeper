@@ -1,3 +1,4 @@
+import { meanings, roles } from './chain.js'
 import { repeatedGoal, targets } from './review.js'
 import { progress } from './diagnosis.js'
 import type { Report } from './store.js'
@@ -39,6 +40,8 @@ export function report({ request, result, feedback,verification }: Report, forma
       for (const item of check?.records ?? []) {
         if ('state' in item) continue
         literal([`复核　${item.reviewer} · ${item.outcome}　${item.refs.join(' ')}`,
+          ...(item.chain ? roles.map(role=>meanings[role]+'　'+item.chain![role].join(' ')+
+            (item.missing?.includes(role) ? '（缺证）' : '')) : []),
           '依据　'+item.reason,'反例　'+item.counterexample].join('\n'))
       }
     }

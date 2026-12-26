@@ -1,0 +1,33 @@
+// Roles describe what a reviewer must be able to establish, not the number
+// of lines or files it should take. One expression can cover several roles.
+export const roles = ['requirement','trigger','decision','result'] as const
+export type Role = typeof roles[number]
+export type Chain<T> = Record<Role,T[]>
+export const meanings:Record<Role,string> = {
+  requirement:'原要求', trigger:'触发入口', decision:'决定过程', result:'最终结果',
+}
+
+export function readChain<T>(value:unknown,resolve:(item:unknown)=>T):Chain<T> {
+  if (!value || typeof value!=='object' || Array.isArray(value) ||
+      Object.keys(value).length!==roles.length) throw new Error('Expected evidence by role: '+roles.join(', '))
+  const data=value as Record<string,unknown>
+  const chain={} as Chain<T>
+  for (const role of roles) {
+    const rows=data[role]
+    if (!Array.isArray(rows)) throw new Error('Expected citations for '+role)
+    chain[role]=[...new Set(rows.map(resolve))]
+  }
+  return chain
+}
+
+type Position={side:string;path:string}
+
+// Provenance is necessary, never sufficient. Only the independent reviewer
+// can establish reachability, causal links and the absence of an exception.
+export function missingLinks<T>(chain:Chain<T>,position:(item:T)=>Position,contract?:string) {
+  return roles.filter(role=>!chain[role].some(item=>{
+    const {side,path}=position(item)
+    return role==='requirement' ? side==='before' && path===contract
+      : side==='after' && path!==contract
+  }))
+}

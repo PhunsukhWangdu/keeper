@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { assessment, verification } from './assessment.js'
+import { lessonSyntax } from './checks.js'
+import { assessment, verification, openClaim } from './assessment.js'
 import { probe } from './probe.js'
 import { experiment, diagnose, selected } from './experiments.js'
 import { audit } from './tasks.js'
@@ -26,13 +27,13 @@ const usage = `keeper <command> [--repo DIR]
   sample
   prefer ID A|B|tie|both-wrong|unknown [--note TEXT]
   show RUN --path FILE [--side before|after] [--format ids]
-  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson CHECK:interrupt|boundary|contrast[:trace]] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
+  review (--base REV --head REV | --staged | --worktree [--base REV] [--include FILE]) [--lesson ${lessonSyntax}] [--citation quote|line|id] [--method context|edits|numbered|flow] [--follow] [--goal TEXT] [--intent TEXT] [--disable CHECK] [--contract PATH] [--mode eval|daily] [--format json|prompt]
   answer RUN [--model NAME] [--format json|markdown] < answer.json
   report RUN [--format json|markdown]
   verify RUN --finding F1
   assess RUN --finding F1 --reviewer NAME < assessment.json
   replay RUN
-  revisit RUN
+  revisit RUN [--finding F1]
   feedback RUN missed --note TEXT
   feedback RUN confirmed|false-positive|exception --finding F1 [--note TEXT]
   runs`
@@ -77,7 +78,7 @@ async function main() {
     ['init', ['head']], ['show',['path','side','format']],
     ['review', ['lesson','citation','method','follow','goal','selected', 'task', 'staged', 'worktree', 'include', 'intent', 'disable', 'base', 'head', 'contract', 'mode', 'format']], ['answer', ['model', 'format']],
     ['verify',['finding']], ['assess',['finding','reviewer']],
-    ['report', ['format']], ['replay', []], ['revisit', []], ['feedback', ['finding', 'note']], ['runs', []],
+    ['report', ['format']], ['replay', []], ['revisit', ['finding']], ['feedback', ['finding', 'note']], ['runs', []],
   ])
   const allowed = options.get(command)
   const count = command === 'rsi' ? (['freeze','models','methods','log'].includes(id) ? 2 : 3) : ['feedback','prefer'].includes(command) ? 3 : ['runs', 'review','init','sample','audit','plan'].includes(command) ? 1 : 2
@@ -157,7 +158,8 @@ async function main() {
     }
     if (command === 'replay' || command === 'revisit') {
       const local=store.snapshot(run.request)
-      const next = command==='replay' ? replay(repo,run.request,local) : revisit(repo,run,local)
+      const next = command==='replay' ? replay(repo,run.request,local) :
+        revisit(repo,run,local,finding===undefined ? undefined : openClaim(store.withFeedback(run),finding))
       store.save(next.request)
       return console.log(next.text)
     }
