@@ -104,6 +104,32 @@ k review "${args[@]}" --citation quote
 
 让同一模型在两个干净会话中分别审查。核对每个发现是否真的可复现，再按[对照流程](#p5)用 `rsi methods` 登记。换模型时用 `replay` 固定其中一份提示，用 `rsi models` 登记。对比前确定必须发现的问题和合理反例，保留所有失败回答。不要把方法和模型一起换掉后将差异归因于某一项。
 
+### 用编号引用和独立复核
+
+先用本手册开头的 `k` 指定项目。把下例的 README.md 换成基线中真正写有相关要求的文件。没有适用条款时可以省略 `--contract`，此时不能登记为有契约支持。
+
+```bash
+k review --worktree --mode daily --contract README.md --citation id --format prompt
+# 操作者从刚生成的提示记下 requestId。所有回传文件放在项目外。
+run='本次请求编号'
+k show "$run" --path path/to/file --format ids  # 需要补查时，基线加 --side before
+k answer "$run" --model Codex < /path/to/answer.json
+# 从已保留的发现中选一条。没有 F1 时跳过。
+k verify "$run" --finding F1
+# 将上一条的输出完整交给独立复核者，再交回其原始 JSON
+k assess "$run" --finding F1 --reviewer '独立复核者' < /path/to/assessment.json
+k report "$run" --format markdown
+k rsi diagnose "$run"
+```
+
+可直接给当前 Codex 的提示词
+
+> 在 Keeper 目录运行 `node dist/cli.js review --repo /项目绝对路径 --worktree --mode daily --citation id --contract README.md --format prompt`。按提示只读核查，选择具体条款、触发分支和决定结果的行，refs 每个元素只写一个完整编号。补查用同一请求的 show 加 --format ids。原样回传到 `node dist/cli.js answer 本次请求编号 --repo /项目绝对路径 --model Codex`。对重要发现生成 verify 提示，交给没有参与原审查的新会话。只有拿到该会话的原始答复才调用 assess。分别报告已核实的位置、复核意见和仍缺的证据。
+
+复核需要单独的人或会话。只给它 `verify` 的输出。daily 可以只读补查，eval 只能看固定包。没有独立复核就保留待确认。证据不足时，另启 `replay` 做新审查。不要替原答补编号、把复核者新找到的材料算成第一次的命中，或对评测题重试择优。参见[规则与状态](REFERENCE.md#证据编号与独立复核)。
+
+升级到 0.11.0 后再共同使用项目库。旧客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与本版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
+
 ## 让一次漏报帮助另一个项目
 
 **直接试用。** 在手册开头定义的 `k` 命令中选好目标仓库，运行下列命令。比如付款完成后任务中断，下次进入时还会再扣一次吗？请审查者同时查允许重放的例外。

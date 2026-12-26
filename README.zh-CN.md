@@ -76,9 +76,11 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 **让 Keeper 找行号。** 默认仍要求行号。用 `--citation quote` 时，审查者选定修改前或修改后、文件和整行原文。相同代码出现多次时，用相邻整行区分。Keeper 在固定版本中定位。无法唯一确定、原文不符或主动给错行号，引用都不会通过。
 
+**引用全对，结论也可能错。** 试用 `--citation id`，审查者只选编号，Keeper 还原路径、版本、行号和整行原文。每条发现先列为待确认。可请另一个会话[独立核实因果](OPERATIONS.md#用编号引用和独立复核)。[四个新项目的盲测](docs/p11.md)中，两种方式各有 2 个问题得到充分支持，编号组还漏掉了一项严重问题的关键依据。默认不变。
+
 [跨项目盲测](docs/p6.md) · [上轮结果](docs/p5.md) · [在自己的项目上做对照](OPERATIONS.md#把定位交给-keeper)
 
-- **0.9.1 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **0.11.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
 - **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)

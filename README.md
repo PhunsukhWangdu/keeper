@@ -92,7 +92,9 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Did the reviewer describe the behavior but miss a broken promise?** After independently reproducing a miss, use [the original observation](OPERATIONS.md#从原观察复盘) to check which lines the reviewer cited. Repeated goal numbers keep their own evidence. Upgrade all clients sharing that history together. Older clients can hide evidence and open questions in new records. [What the P10 trials showed](docs/p10.md).
 
-## Scope of 0.9.1
+**Can a real quote support a false claim?** Yes. With `--citation id`, a reviewer can select evidence without typing paths, line numbers or quotes. Keeper restores the original lines and marks the claim as a question. Use [verify and assess](OPERATIONS.md#用编号引用和独立复核) to ask a separate reviewer whether those lines actually explain the outcome. In [four new projects](docs/p11.md), both methods supported two of four real issues. IDs lost support for one serious issue. The option stays experimental.
+
+## Scope of 0.11.0
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 
