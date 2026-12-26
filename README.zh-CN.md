@@ -66,7 +66,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 柜台确认三张地图，重启后打印队列却排了四张。用 [P8 的双进程样例](docs/p8.md)复现，再用 [RSI 复盘](OPERATIONS.md#判断是否需要多查)核对问题出在哪一步。三份历史审查中，`edits` 和实验性的 `flow` 都把能看到的历史引用从 26 处提高到 48 处，后者多查了一轮也没多找到历史引用。默认保持不变。
 
-**老问题还在，交付算完成了吗？** 试用 `--lesson scope:contrast`，把两种输入代入新旧代码，核对承诺是否兑现，再追究什么时候引入。用 `keeper revisit RUN` 在原快照上请另一位审查者核实疑问。[实际结果](docs/p9.md) · [操作步骤](OPERATIONS.md#核对交付承诺)
+**老问题还在，交付算完成了吗？** 试用 `--lesson scope:contrast`，把两种输入代入新旧代码，核对承诺是否兑现，再追究什么时候引入。用 `node dist/cli.js revisit RUN --repo "$project"` 在原快照上请另一位审查者核实疑问。[实际结果](docs/p9.md) · [操作步骤](OPERATIONS.md#核对交付承诺)
 
 ## 当前边界
 

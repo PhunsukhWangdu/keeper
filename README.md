@@ -88,7 +88,7 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Did the reviewer have the right evidence?** The desk confirms three maps. After a restart the print queue contains four. [Reproduce the two processes](docs/p8.md) and compare the original review with `--method edits` and the experimental `--method flow`. In three historical reviews, both options exposed 48 of 121 previously cited locations, up from 26. The extra search cost more Git calls and did not uncover additional historical citations. We kept the default.
 
-**Did the change meet its promise?** Try `--lesson scope:contrast` to compare two inputs against the stated outcome and both snapshots. An old defect can still break a delivery promise. With `keeper revisit RUN`, a new daily reviewer can investigate unresolved questions against the original snapshot. [See the evidence and limits](docs/p9.md).
+**Did the change meet its promise?** Try `--lesson scope:contrast` to compare two inputs against the stated outcome and both snapshots. An old defect can still break a delivery promise. With `node dist/cli.js revisit RUN --repo "$project"`, a new daily reviewer can investigate unresolved questions against the original snapshot. [See the evidence and limits](docs/p9.md).
 
 ## Scope of 0.9.0
 
