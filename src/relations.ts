@@ -35,15 +35,27 @@ function lookup({scope,name}:Call) {
   }
 }
 
-// Nontrivial parameters and destructuring can bind a different value.
-// Where the syntax is not understood, hide outer candidates conservatively.
+// Names introduced without a known value can no longer be resolved to
+// another declaration just because it uses the same spelling.
 function shadow(scope:Body,pattern:SgNode) {
   const nodes=[pattern]
   while (nodes.length) {
     const n=nodes.pop()!
-    if (n.is('identifier') || n.is('shorthand_property_identifier_pattern')) bind(scope.names,n.text(),null)
-    else if (!n.is('type_annotation') && !n.is('type'))
+    if (n.is('identifier') || n.is('shorthand_property_identifier_pattern')) {
+      bind(scope.names,n.text(),null)
+      scope.writes.delete(n.text())
+    } else if (!n.is('type_annotation') && !n.is('type'))
       nodes.push(...n.children().filter(child=>child.isNamed()))
+  }
+}
+
+function implicitTarget(node:SgNode,kind:string) {
+  if (kind==='catch_clause') return node.field('parameter')
+  if (kind==='as_pattern') return node.field('alias')
+  if (kind==='for_statement' || kind==='for_in_statement' || kind==='for_in_clause') return node.field('left')
+  if (assignments.has(kind)) {
+    const target=node.field('left') ?? node.field('name')
+    if (target && String(target.kind()).includes('pattern')) return target
   }
 }
 
@@ -74,8 +86,15 @@ function scan(path:string,root:SgNode,positions:(string|undefined)[],moduleNames
       const name=node.field('name')?.text()
       if (name) bind(scope.names,node.field('alias')?.text()??name,{name,source:source?.text().slice(1,-1)??'',at})
     }
-    if (kind==='statement_block' && !functionKinds.has(String(node.parent()?.kind())))
+    // Catch parameters and lexical loop variables end at the statement.
+    // An ordinary Python for target belongs to the enclosing function.
+    const lexicalLoop=kind==='for_in_statement' && ['let','const'].includes(node.field('kind')?.text()??'')
+      || kind==='for_statement' && node.field('initializer')?.is('lexical_declaration')
+    if (lexicalLoop || kind==='catch_clause' || kind.endsWith('_comprehension') || kind==='generator_expression'
+        || kind==='statement_block' && !functionKinds.has(String(node.parent()?.kind())))
       scope={...body(scope),block:true,exits:scope.exits}
+    const target=implicitTarget(node,kind)
+    if (target) shadow(scope,target)
     if (functionKinds.has(kind)) {
       const enclosing=scope
       scope=body(enclosing)
@@ -100,10 +119,6 @@ function scan(path:string,root:SgNode,positions:(string|undefined)[],moduleNames
     }
     if (at) {
       if (guard && guard!==at) edges.push({at,kind:'when',to:guard})
-      if (assignments.has(kind)) {
-        const target=node.field('left') ?? node.field('name')
-        if (target && String(target.kind()).includes('pattern')) shadow(scope,target)
-      }
       if (guards.has(kind)) guard=at
       if (kind==='return_statement') scope.exits.add(at)
       if (kind==='call' || kind==='call_expression') {

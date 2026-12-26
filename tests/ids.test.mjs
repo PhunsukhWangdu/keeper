@@ -491,6 +491,36 @@ test('a parameter and a block-local value cannot borrow the implementation or wr
   assert.equal(at(11)?.call,undefined)
 })
 
+test('calls through loop and handler bindings do not inherit the outer implementation', t=>{
+  const {base,write,commit,cli}=project(t,'')
+  write([
+    'def convert(n): return n+1',
+    'def local(n, operations):',
+    '    for convert in operations:',
+    '        return convert(n)',
+    'def normal(n): return convert(n)',
+  ].join('\n'))
+  write([
+    'function convert(n) { return n+1 }',
+    'export function run(n, operations) {',
+    '  try { throw operations[0] } catch (convert) {',
+    '    if (n < 0) return convert(n)',
+    '  }',
+    '  for (const convert of operations) {',
+    '    if (n > 0) return convert(n)',
+    '  }',
+    '  return convert(n)',
+    '}',
+  ].join('\n'),'run.mjs')
+  const task=cli(['review','--base',base,'--head',commit(),'--format','prompt','--mode','eval'])
+  const requestId=task.match(/"requestId":"([^"]+)"/)[1]
+  const {backtrack}=JSON.parse(cli(['preflight',requestId,'--backtrack'],{requestId,findings:[],limitations:[]}))
+  const call=(file,line)=>backtrack.links.find(row=>row.at[0]===file && row.at[1]===line)?.call
+  for (const [file,line] of [['fee.py',4],['run.mjs',4],['run.mjs',7]]) assert.equal(call(file,line),undefined)
+  for (const [file,line] of [['fee.py',5],['run.mjs',9]]) assert.deepEqual(call(file,line),[[file,1]])
+  assert.equal(backtrack.partial,true)
+})
+
 test('a window ending on a newline cannot join scopes across an unseen declaration', t=>{
   const prefix='def bill(n):\n    value = n + 1\n    #'
   const suffix='\n    return value\n'
