@@ -69,8 +69,18 @@ function numbered({before,after,path,text}:Block) {
 
 // Use the very same segmentation for all rendered protocols. Shared
 // before/after text can have a different address on each side.
+type Decorator = {annotate:(b:Block,path:string)=>Block; excerpt:(w:Window)=>Window}
+
+export function plain({changes,related}:Packet,labels?:Decorator) {
+  if (!labels) return {changes,related}
+  return {
+    changes:changes.map(c=>({...c,versions:c.versions.map(labels.excerpt)})),
+    related:related.map(r=>({...r,excerpt:labels.excerpt(r.excerpt)})),
+  }
+}
+
 export function compact({changes,related,extra}:Packet, labels=false, flow=false,
-    annotate?:(b:Block,path:string)=>Block) {
+    annotate?:Decorator['annotate']) {
   const render = (b:Block,path:string)=>annotate ? annotate(b,path) : labels ? numbered(b) : b
   const excerpt=(v:Window)=>render(block(v),v.path)
   return {
@@ -100,11 +110,13 @@ export type Hints = Iterable<{source:Source; line:number}>
 
 // Spend only saved bytes. Interleave files so one large edit cannot consume
 // all the evidence budget before another file gets its first opportunity.
-export function extend(packet:Packet, hints:Hints[], labels=false, omitted?:Window[]) {
+export function extend(packet:Packet, hints:Hints[], labels=false, omitted?:Window[],
+    decorate?:(snippets:Window[])=>Decorator) {
   const {changes,related} = packet
   const extra:Window[] = [...(packet.extra ?? [])]
   const flow = !!omitted
-  let remaining = size({changes,related}) - size(compact({changes,related,extra},labels,flow))
+  const renderer=decorate?.(windows(packet))
+  let remaining = size(plain(packet,renderer)) - size(compact({changes,related,extra},labels,flow,renderer?.annotate))
   if (remaining<0 && !flow) return
   const covered = new Map<string,Set<number>>()
   function rows(side:Side,path:string) {
@@ -142,7 +154,9 @@ export function extend(packet:Packet, hints:Hints[], labels=false, omitted?:Wind
       const next = stream.next()
       if (next.done) return false
       const snippet = block(next.value)
-      const cost = size(labels ? numbered(snippet) : snippet) + Number(extra.length>0)
+      const shown=decorate ? decorate([next.value]).annotate(snippet,next.value.path)
+        : labels ? numbered(snippet) : snippet
+      const cost = size(shown) + Number(extra.length>0)
       if (cost<=remaining) { remaining-=cost; extra.push(next.value) }
       else omitted?.push(next.value)
       return true

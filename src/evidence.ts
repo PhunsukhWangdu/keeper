@@ -1,3 +1,5 @@
+import { citations, type CitationMode } from './citations.js'
+import { identifiers } from './identifiers.js'
 import { flow } from './flow.js'
 import { coverageOf, edits, extend, type Hints, type Window } from './windows.js'
 import { excluded } from './content.js'
@@ -24,7 +26,7 @@ function excerpt(source: Source, from: number, maxLines: number) {
 export type Scope = { lesson?:string; method?:'context'|'edits'|'numbered'|'flow'; follow?:boolean; goals?:string[]; revisit?:{source?:string; questions:string[]}; strategy?: Change[]; intent?: string; disabled?: string[]; task?: string; history?: ReturnType<typeof audit> }
 
 export function collect(cwd: string, base: string, head: string, contract?: string,
-    scope: Scope = {}, local?: Local, index?: Index) {
+    scope: Scope = {}, local?: Local, {index,citation}:{index?:Index;citation?:CitationMode}={}) {
   const focus = scope.lesson===undefined ? undefined : lesson(scope.lesson)
   const followLinks = focus?.trace && !scope.disabled?.includes(focus.check)
   const git = repository(cwd)
@@ -173,7 +175,10 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   const packet = {changes,related}
   // Layer the optional searches. A new pass may spend savings from the
   // description of a link, never the space of an earlier code window.
-  const edited = scope.method ? extend(packet,hints,scope.method==='numbered') : undefined
+  // The budget and the prompt must pay the same price for each line.
+  const catalog=citations(read)
+  const decorate=citation==='id' ? (rows:Window[])=>identifiers(range,catalog.index(rows)) : undefined
+  const edited = scope.method ? extend(packet,hints,scope.method==='numbered',undefined,decorate) : undefined
   const omitted:Window[] = []
   const budgetGap = 'Flow budget exhausted'
   function supplement() {
@@ -189,7 +194,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
         for (const reason of reasons) gaps.delete(reason)
         trace.push({path,state:source?'read':'skipped',reason:reasons.join(', ') || undefined})
     })
-    const extra = extend({...packet,extra:edited},links.hints,false,omitted)
+    const extra = extend({...packet,extra:edited},links.hints,false,omitted,decorate)
     // Keep diagnostics in search order. A later pass can resolve a gap.
     if (omitted.length) gaps.add(budgetGap)
     if (links.limited || trace.some(r=>r.reason)) gaps.add('Flow incomplete')

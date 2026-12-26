@@ -114,3 +114,14 @@ test('daily supplemental IDs resolve frozen files after edits and cannot enter e
   assert.deepEqual(rejected.findings,[])
   assert.equal(rejected.status,'incomplete')
 })
+
+test('the evidence budget includes IDs for every additional code line', t=>{
+  const source=n=>'count = '+n+'\n'+'# retained detail\n'.repeat(80)+('cost = '+n+'\n').repeat(120)
+  const {base,write,commit,cli}=project(t,source(0))
+  write(source(1))
+  const head=commit()
+  const size=(...options)=>Buffer.byteLength(cli(['review','--base',base,'--head',head,
+    '--format','prompt','--citation','id','--contract','terms.md',...options]))
+  const limit=size()
+  for (const method of ['edits','context','flow','numbered']) assert.ok(size('--method',method)<=limit,method)
+})

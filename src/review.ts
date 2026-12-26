@@ -1,6 +1,6 @@
 import { citations, type CitationMode } from './citations.js'
 import { identifiers, showIds } from './identifiers.js'
-import { compact, windows, type Block, type Window } from './windows.js'
+import { compact, windows, plain } from './windows.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Local } from './local.js'
@@ -72,19 +72,9 @@ function material(evidence:Evidence, mode:Mode, format:Format, read?:Context['re
     return evidence.extra ? {...packet,...compact(evidence,evidence.scopeInput.method==='numbered',flow)} : packet
 
   if (!read) throw new Error('Missing snapshot reader')
-  const {mark}=identifiers(range,citations(read).index(windows(evidence)))
-  function annotate(b:Block,path:string) {
-    const labels=(['before','after'] as const).flatMap(side=>b[side] ? [mark({side,path},b[side])] : [])
-    return {...b,text:b.text.split('\n').map((line,i)=>labels.map(label=>label(line,i)).join('/')+' '+line).join('\n')}
-  }
-  function excerpt(w:Window) {
-    return {...w,text:annotate({[w.side]:w.start,text:w.text},w.path).text}
-  }
-  const data=evidence.extra ? compact(evidence,false,flow,annotate) : {
-    changes:evidence.changes.map(c=>({...c,versions:c.versions.map(excerpt)})),
-    related:evidence.related.map(r=>({...r,excerpt:excerpt(r.excerpt)})),
-  }
-  return {...packet,...data,contract:packet.contract && excerpt(packet.contract)}
+  const renderer=identifiers(range,citations(read).index(windows(evidence)))
+  const data=evidence.extra ? compact(evidence,false,flow,renderer.annotate) : plain(evidence,renderer)
+  return {...packet,...data,contract:packet.contract && renderer.excerpt(packet.contract)}
 }
 
 function prompt(evidence:Evidence, mode:Mode, id:string, format:Format, read?:Context['read']) {
@@ -174,7 +164,7 @@ export function show(repo:string, request:Request, local:Local|undefined, side:S
 
 export function restore(repo: string, request: Request, local?: Local) {
   const { range, contract } = request.evidence
-  const context = collect(repo, range.base, range.after, contract?.path, request.evidence.scopeInput, local)
+  const context = collect(repo, range.base, range.after, contract?.path, request.evidence.scopeInput, local,{citation:request.citation})
   const original = request.materialVersion ?? request.version
   const candidates = formats.filter(f=>f.version===original && f.citation===(request.citation ?? 'line'))
   if (!candidates[0]?.fileDetails) {
@@ -211,7 +201,7 @@ export function revisit(repo:string, {request,result}:Run, local?:Local) {
   // The old 0.4 manifest omitted file modes. A new daily review uses
   // current evidence even when its predecessor required a legacy replay.
   const packet = format.fileDetails ? evidence :
-    collect(repo,range.base,range.after,contract?.path,scopeInput,local).evidence
+    collect(repo,range.base,range.after,contract?.path,scopeInput,local,{citation:request.citation}).evidence
   const scope = {...scopeInput,revisit:{source:request.id,questions}}
   return prepare({...packet,scopeInput:scope},'daily',undefined,currentFormat(request.citation),read)
 }
@@ -408,9 +398,9 @@ export function coverage(repo:string, request:Request, local?:Local) {
   if (!format.fileDetails) throw new Error('Use a current review for coverage')
   const {range,scopeInput,contract} = evidence
   const baseline = scopeInput.lesson || scopeInput.method ? collect(repo,range.base,range.after,contract?.path,
-    scopeInput.lesson && scopeInput.method!=='flow' ? {...scopeInput,lesson:undefined} : {...scopeInput,method:undefined},local).evidence : evidence
+    scopeInput.lesson && scopeInput.method!=='flow' ? {...scopeInput,lesson:undefined} : {...scopeInput,method:undefined},local,{citation:format.citation}).evidence : evidence
   const candidate = scopeInput.lesson || scopeInput.method ? evidence : collect(repo,range.base,range.after,contract?.path,
-    {...scopeInput,method:'context'},local).evidence
+    {...scopeInput,method:'context'},local,{citation:format.citation}).evidence
   const {index} = citations(read)
   const a = index(windows(baseline)).positions(), b = index(windows(candidate)).positions()
   const bytes = (packet:Evidence)=>Buffer.byteLength(prompt(packet,request.mode,request.id,format,read))
@@ -428,7 +418,7 @@ export function specimen(repo:string, request:Request, local?:Local) {
   // A lesson can change both checks and retrieved files. Compare the same
   // input with those derived fields rebuilt, never ignore the task or contract.
   const control = lesson || method==='flow' ? collect(repo,evidence.range.base,evidence.range.after,
-    evidence.contract?.path,scopeInput,local).evidence : {...evidence,scopeInput,extra:undefined}
+    evidence.contract?.path,scopeInput,local,{citation:request.citation}).evidence : {...evidence,scopeInput,extra:undefined}
   return {
     withoutScope:digest({...evidence,scope:''},request.mode,format,read),
     fixed:JSON.stringify([format.version,control]), changes:evidence.changes,

@@ -1,3 +1,4 @@
+import type { Block, Window } from './windows.js'
 import { createHash } from 'node:crypto'
 import type { Side, Source } from './snapshots.js'
 import type { citations } from './citations.js'
@@ -81,5 +82,12 @@ export function identifiers(range:Range,index:Index) {
       return {...index.resolve({...ref},'line',!daily),id:value}
     }
   }
-  return {mark,resolver}
+  function annotate(b:Block,path:string) {
+    const labels=(['before','after'] as const).flatMap(side=>b[side] ? [mark({side,path},b[side])] : [])
+    return {...b,text:b.text.split('\n').map((line,i)=>labels.map(label=>label(line,i)).join('/')+' '+line).join('\n')}
+  }
+  function excerpt(w:Window) {
+    return {...w,text:annotate({[w.side]:w.start,text:w.text},w.path).text}
+  }
+  return {annotate,excerpt,resolver}
 }

@@ -44,7 +44,7 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const uses = citationUses(run.result)
   const labels = locations().map(label=>({...label,usedIn:uses(label)}))
   function measure(options:typeof scopeInput) {
-    const packet = collect(repo,range.base,range.after,contract?.path,options,local).evidence
+    const packet = collect(repo,range.base,range.after,contract?.path,options,local,{citation:request.citation}).evidence
     const view = index(windows(packet))
     return labels.map(label=>view.resolve(label,'line',false).visible)
   }

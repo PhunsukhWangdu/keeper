@@ -103,7 +103,7 @@ async function main() {
       if (method!==undefined && method!=='context' && method!=='edits' && method!=='numbered' && method!=='flow') throw new Error(usage)
       if (values.goal?.some(goal=>!goal.trim())) throw new Error('Expected a nonempty goal')
       const scope: import('./evidence.js').Scope = {lesson:values.lesson,method,follow:values.follow,goals:values.goal,strategy: values.selected ? selected(store!) : undefined, intent: plan?.intent ?? intent, task: plan?.id, history: mode === 'daily' ? history : undefined, disabled:disable}
-      const { evidence,read } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, store?.index)
+      const { evidence,read } = collect(repo, start, history?.end ?? target ?? '', contract, scope, local, {index:store?.index,citation:protocol.citation})
       if (!store || format === 'json') return console.log(JSON.stringify({...evidence,citation:protocol.citation}, null, 2))
       const { request, text } = prepare(evidence, mode, undefined, protocol,read)
       store.save(request, local)
