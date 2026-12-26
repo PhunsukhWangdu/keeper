@@ -335,3 +335,32 @@ test('the isolated reader sees exact indentation from the frozen line, never a n
     assert.ok(!prompt.includes('def fee') && !prompt.includes('# note'))
   }
 })
+
+test('a historical draft can suggest backtracking only where a visible clue reaches missing evidence in that claim', t=>{
+  const {cli,id,finding,draftFile}=review(t,'eval')
+  const [rule,call]=finding.refs
+  const value={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
+  const other={...finding,decision:'Separate observation',refs:[rule,value]}
+  const draft={requestId:id,findings:[other,finding],limitations:[]}
+  writeFileSync(draftFile,JSON.stringify(draft))
+  cli(['answer',id],{...draft,findings:[{...finding,refs:[rule,call,value]}]})
+  cli(['feedback',id,'confirmed','--finding','F1','--note','reproduced'])
+  cli(['feedback',id,'missed','--note','no corresponding row'])
+  const data={feedback:1,draftIndex:1,check:'scope',comparison:'chain',basis:'first delivery',exception:'later',
+    refs:{requirement:[rule],trigger:[call],decision:[value],result:[call]}}
+  const learn=['rsi','learn',id,'--draft-file',draftFile,'--backtrack']
+  const before=cli(['report',id])
+  for (const draftIndex of [undefined,-1,2,'1']) cli(learn,{...data,draftIndex},1)
+  assert.deepEqual(JSON.parse(cli(learn,data)),{lesson:'scope:chain',trial:'backtrack',focus:['decision']})
+  cli(learn,{...data,feedback:2})
+  const complete={...draft,findings:[other,{...finding,refs:[rule,call,value]}]}
+  writeFileSync(draftFile,JSON.stringify(complete))
+  assert.deepEqual(JSON.parse(cli(learn,data)),{lesson:'scope:chain',trial:'preflight'})
+  const [first,second,third]=JSON.parse(cli(['rsi','log'])).events.map(e=>e.result.chain.draft.backtrack)
+  assert.deepEqual(first.gained,['decision'])
+  assert.equal(first.delivered,'F1')
+  assert.equal(second.delivered,null)
+  assert.equal(second.gained,null)
+  assert.deepEqual(third.linked,[])
+  assert.equal(cli(['report',id]),before)
+})

@@ -1,3 +1,4 @@
+import { backtrack } from './backtrack.js'
 import { createHash } from 'node:crypto'
 import { readChain, missingLinks, roles, traceChain, type Role } from './chain.js'
 import { isolation } from './critique.js'
@@ -6,7 +7,7 @@ import { lesson } from './checks.js'
 import { citations, locationKey } from './citations.js'
 import { collect } from './evidence.js'
 import type { Local } from './local.js'
-import { bind, check as inspect, restore, version } from './review.js'
+import { bind, check as inspect, restore, statement, version } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 import { windows } from './windows.js'
 
@@ -23,9 +24,10 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const context = restore(repo,request,local)
   const {evidence,read} = context
   const {draft,critiques,draftIndex}=data
-  if ((critiques!==undefined || draftIndex!==undefined) &&
-      (typeof critiques!=='string' || draft===undefined || !Number.isSafeInteger(draftIndex)))
-    throw new Error('Compare a specific draftIndex with the draft and critique files')
+  const traceDraft=data.backtrack===true
+  if ((traceDraft || critiques!==undefined || draftIndex!==undefined) &&
+      ((!traceDraft && typeof critiques!=='string') || draft===undefined || !Number.isSafeInteger(draftIndex)))
+    throw new Error('Provide a specific draftIndex, the draft and --backtrack or the critique file')
   if (draft!==undefined && (typeof draft!=='string' || comparison!=='chain'))
     throw new Error('Use original draft text with an evidence chain')
   const {scopeInput,range,contract} = evidence
@@ -114,10 +116,7 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
     const {cited}=traceChain(draftLabels,rows)
     // The adjudicator picks the draft statement. Only finding-specific
     // feedback supplies a counterpart. A missed issue has no final row.
-    function compareOpinion(input:string) {
-      const review=reader.read(input).find(row=>row.index===draftIndex)
-      if (!review) throw new Error('Missing critique for the selected draftIndex')
-      const {index,reply}=review
+    function comparisonFor(index:number) {
       const delivered=receipt.entry.finding ?? null
       const changes=labels.map((row,i)=>({
         role:row.role,initial:draftLabels[i].usedIn.includes('draft['+index+']'),
@@ -125,13 +124,40 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
       }))
       const changed=(initial:boolean)=>delivered===null ? null :
         roles.filter(role=>changes.some(r=>r.role===role && r.initial===initial && r.final!==initial))
-      return {index,delivered,sha256:createHash('sha256').update(input).digest('hex'),
-        state:reply.state,role:reply.state==='gap' ? reply.role : undefined,
-        focus:roles.filter(role=>changes.some(r=>r.role===role && !r.initial)),
+      return {index,delivered,focus:roles.filter(role=>changes.some(r=>r.role===role && !r.initial)),
         gained:changed(false),lost:changed(true)}
+    }
+    function compareOpinion(input:string) {
+      const review=reader.read(input).find(row=>row.index===draftIndex)
+      if (!review) throw new Error('Missing critique for the selected draftIndex')
+      const {index,reply}=review
+      return {...comparisonFor(index),sha256:createHash('sha256').update(input).digest('hex'),
+        state:reply.state,role:reply.state==='gap' ? reply.role : undefined}
+    }
+    // Replay the bounded table before consulting the independent labels.
+    // Credit a lead only when the other endpoint is in this exact claim.
+    function compareLinks(index:unknown) {
+      if (typeof index!=='number' || !claims[index] || !Array.isArray(answer.findings))
+        throw new Error('Expected a draft finding index starting at 0')
+      statement(answer.findings[index])
+      const {table,shown}=backtrack(context,checked)
+      const refs=new Set(claims[index].refs.map(locationKey))
+      const adjacent=new Set<string>()
+      for (const {at,to} of shown) {
+        if (refs.has(at)) adjacent.add(to)
+        if (refs.has(to)) adjacent.add(at)
+      }
+      const linked=labels.flatMap((label,i)=>{
+        const key=locationKey(label)
+        return !refs.has(key) && adjacent.has(key) ? [i] : []
+      })
+      return {...comparisonFor(index),partial:table.partial,omitted:table.omitted,
+        sha256:createHash('sha256').update(JSON.stringify(table)).digest('hex'),
+        linked,roles:roles.filter(role=>linked.some(i=>labels[i].role===role))}
     }
     return {source:'host',sha256:reader.sha256,cited,
       critique:typeof critiques==='string' ? compareOpinion(critiques) : undefined,
+      backtrack:traceDraft ? compareLinks(draftIndex) : undefined,
       errors:result.errors.length,
       invalid:claims.flatMap(({index,invalid})=>invalid.map(issue=>({finding:index,...issue})))}
   }

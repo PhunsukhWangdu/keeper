@@ -101,6 +101,8 @@ export function experiment(store:Store, repo:string, action:string, handle:strin
     // The receipt is local. Only a closed set of operations can travel.
     if ('method' in result) return {method:result.method}
     const draft=result.chain?.draft
+    if (draft?.backtrack?.linked.length)
+      return {lesson:result.lesson,trial:'backtrack',focus:draft.backtrack.roles}
     return {lesson:result.lesson,trial:draft?.critique ? 'isolate' : draft ? 'preflight' : undefined,
       focus:draft?.critique?.focus}
   }
