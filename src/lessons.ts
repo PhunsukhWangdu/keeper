@@ -37,9 +37,10 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
       })
       // A historical miss may have had no designated contract. The judge
       // can now identify one, but cannot retroactively insert it in the packet.
-      const source=contract?.path ?? chain.requirement.find(r=>r.side==='before')?.path
-      const missing=missingLinks(chain,r=>r,source)
-      if (missing.length) throw new Error('Missing independent evidence: '+missing.join(', '))
+      const sources=contract ? [contract.path] : [...new Set(chain.requirement
+        .filter(ref=>ref.side==='before').map(ref=>ref.path))]
+      if (!sources.some(source=>!missingLinks(chain,r=>r,source).length))
+        throw new Error('Expected a baseline requirement and target implementation for each link')
       return roles.flatMap(role=>chain[role].map(row=>({...row,role})))
     }
     if (observedIn!==undefined) {
@@ -89,7 +90,7 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const trace = extended.some((shown,i)=>shown && !direct[i]) && direct.every((shown,i)=>!shown || extended[i])
   const chain=comparison==='chain' ? {
     originalContract:contract?.path ?? null,
-    ...traceChain(labels,[...groups(run.result)].map(g=>g.label)),
+    ...traceChain(labels,[...groups(run.result)]),
   } : undefined
   const result = {...receipt,chain,lesson:trace ? name+':trace' : name,
     evidence:labels.map(({visible,...location},i)=>({...location,original:visible,

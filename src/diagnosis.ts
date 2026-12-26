@@ -86,7 +86,8 @@ export function* observations(result:Run['result']) {
       for (const entry of g.entries)
         yield {label:label+' row '+entry.row,refs:entry.refs,text:entry.observation}
     } else {
-      yield {label,refs:g.refs ?? [],text:g.invalid?.includes(repeatedGoal) ? undefined : g.observation}
+      const merged=g.invalid?.includes(repeatedGoal)
+      yield {label,refs:g.refs ?? [],merged,text:merged ? undefined : g.observation}
     }
   }
   if (result?.contrast) yield {label:'contrast',refs:result.contrast.refs,text:result.contrast.after}

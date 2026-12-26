@@ -1526,3 +1526,30 @@ test('conflicting answers to a follow-up cannot close it in either order', t=>{
     assert.deepEqual(scope.revisit.questions,['scope?','retry?'])
   }
 })
+
+test('learning from historical merged observations cannot assign the evidence to a single answer', async t=>{
+  const {collect}=await import('../dist/evidence.js')
+  const {prepare}=await import('../dist/review.js')
+  const {derive}=await import('../dist/lessons.js')
+  const {repo,write,commit}=project(t)
+  write('terms.md','Entry is free.')
+  write('gate.py','def cost(): return 0')
+  const base=commit()
+  write('gate.py','def cost(): return 1')
+  const {evidence}=collect(repo,base,commit(),undefined,{goals:['entry cost']})
+  const {request}=prepare(evidence,'daily')
+  const rule={side:'before',path:'terms.md',line:1,quote:'Entry is free.'}
+  const old={side:'before',path:'gate.py',line:1,quote:'def cost(): return 0'}
+  const now={side:'after',path:'gate.py',line:1,quote:'def cost(): return 1'}
+  // 0.9.0 kept the union of citations but lost their individual owners.
+  const run={request,feedback:[{kind:'missed'}],result:{findings:[],goals:[
+    {goal:1,observation:'entry cost',refs:[rule,old,now],invalid:['repeated goal']},
+  ]}}
+  for (const requirement of [[old,rule],[rule,old]]) {
+    const {result}=derive(repo,run,undefined,{feedback:1,comparison:'chain',check:'scope',
+      basis:'charged for entry',exception:'exit',refs:{requirement,trigger:[now],decision:[now],result:[now]}})
+    assert.equal(result.chain.cited['goal 1'],null)
+    assert.equal(result.chain.originalContract,null)
+    assert.ok(result.evidence.every(row=>row.usedIn.includes('goal 1')))
+  }
+})
