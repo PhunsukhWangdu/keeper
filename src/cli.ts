@@ -49,9 +49,9 @@ const usage = `keeper <command> [--repo DIR]
 
 const maxResponse=1024 * 1024
 
-async function response(input:Readable=process.stdin, exact=false) {
-  // A draft must round-trip byte for byte, including any leading BOM.
-  const decoder = new TextDecoder('utf-8', { fatal:exact, ignoreBOM:true })
+async function response(input:Readable=process.stdin) {
+  // All JSON inputs must round-trip without substituting damaged bytes.
+  const decoder = new TextDecoder('utf-8', { fatal:true, ignoreBOM:true })
   const timer = setTimeout(() => input.destroy(new Error('response timed out')), 120_000)
   try {
     let text = ''
@@ -72,7 +72,7 @@ async function readOriginal(path:string) {
   const file=await open(path,constants.O_RDONLY | constants.O_NONBLOCK)
   try {
     if (!(await file.stat()).isFile()) throw new Error('Expected a regular input file')
-    return await response(file.createReadStream({autoClose:false}),true)
+    return await response(file.createReadStream({autoClose:false}))
   } finally {
     await file.close()
   }
@@ -157,7 +157,8 @@ async function main() {
   const store = openStore(repo)
   try {
     if (command === 'rsi') {
-      const data = ['diagnose','coverage','log'].includes(id) ? {} : id==='learn' ? message(await response(process.stdin,true)) as Record<string,unknown> : JSON.parse(await response())
+      const decode=id==='learn' ? message : JSON.parse
+      const data = ['diagnose','coverage','log'].includes(id) ? {} : decode(await response())
       if (id==='learn') {
         // Read each original input under its own bound. Only a host option
         // can name a file, never a field in the submitted incident.
@@ -182,7 +183,7 @@ async function main() {
     if (command==='preflight' || command==='revise') {
       const path=values['draft-file']
       if (command==='revise' && path===undefined) throw new Error(usage)
-      const input=await response(process.stdin,true)
+      const input=await response()
       const {request,result}=store.load(id)
       if (result) throw new Error('Already answered. Replay to start a fresh run.')
       const local=store.snapshot(request)

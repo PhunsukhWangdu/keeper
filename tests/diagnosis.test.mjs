@@ -475,3 +475,15 @@ test('ambiguous JSON cannot silently remove evidence or a limitation', t=>{
   const expanded=JSON.parse(cli(revise,Buffer.from(text.replace('[1]','[10e-1]'))))
   assert.deepEqual(expanded.answer.findings[0].refs,[finding.refs[0]])
 })
+
+test('invalid transport bytes cannot close an answer, a literal replacement character can',t=>{
+  const {cli,id,finding}=review(t,'eval')
+  const draft={requestId:id,findings:[{...finding,decision:'item \uFFFD'}],limitations:[]}
+  const invalid=Buffer.from(JSON.stringify(draft).replace('\uFFFD','@'))
+  invalid[invalid.indexOf('@')]=0xff
+  cli(['preflight',id],invalid,1)
+  assert.equal(JSON.parse(cli(['answer',id],invalid,1)).bound,false)
+  assert.equal(JSON.parse(cli(['report',id])).status,'pending')
+  const result=JSON.parse(cli(['answer',id],draft))
+  assert.equal(result.findings[0].decision,draft.findings[0].decision)
+})
