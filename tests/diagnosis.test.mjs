@@ -122,6 +122,9 @@ test('separate rows with one goal number cannot form a cited observation', t=>{
   const goals=[{goal:1,observation:'delivery charged',refs:[],unknown:[]},
     {goal:1,observation:'',refs:finding.refs,unknown:[]}]
   const report=JSON.parse(cli(['answer',id],{requestId:id,findings:[],limitations:[],goals},1))
+  const md=cli(['report',id,'--format','markdown'])
+  assert.equal(md.match(/first price/g)?.length,1)
+  assert.ok(md.includes('delivery charged') && md.includes(finding.refs[0].quote))
   const [statement,proof]=report.goals[0].entries
   assert.equal(statement.observation,'delivery charged')
   assert.equal(statement.refs.length,0)

@@ -65,8 +65,9 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
       if (!row) return literal(title)
       const legacy = row.invalid?.includes(repeatedGoal)
       const heading = legacy ? title+' · 历史重号记录，无法确认每条原话对应的引用' : title
+      if (row.entries) literal(heading)
       for (const entry of row.entries ?? [row]) {
-        literal(['row' in entry ? heading+' · 原回答第 '+entry.row+' 项（重号）' : heading,
+        literal(['row' in entry ? '原回答第 '+entry.row+' 项（重号）' : heading,
           entry.observation ?? '',
           ...(entry.refs ?? []).map(r=>`${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`),
           ...(entry.unknown ?? []).map(s=>'未验证　'+s)].join('\n'))
