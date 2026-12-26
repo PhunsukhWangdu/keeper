@@ -56,7 +56,7 @@ function positions(row?:Row) {
   return distinctPositions(row?.refs??[]).map(({side,path,line,snapshot})=>({side,path,line,snapshot}))
 }
 
-export function difference(before?:Row,after?:Row) {
+function difference(before?:Row,after?:Row) {
   const a=positions(before), b=positions(after)
   const old=new Set(a.map(positionKey)), current=new Set(b.map(positionKey))
   return {retained:a.filter(r=>current.has(positionKey(r))),removed:a.filter(r=>!current.has(positionKey(r))),
@@ -96,14 +96,25 @@ export function revise(request:Request,context:ReturnType<typeof restore>,raw:st
   const answer={requestId:request.id,findings:final,limitations,goals,contrast}
   const initial=check(context,request.mode,draft)
   const verified=check(context,request.mode,answer)
-  function reconcile(index:number|null,output:number|null) {
+  const comparisons=compare(initial,verified)
+  return {answer,changes:[
+    ...plan.map(row=>({...row,...comparisons.claim(row.index,row.output)})),
+    ...findings.map((_,i)=>comparisons.claim(null,final.length-findings.length+i)),
+  ],limitations:comparisons.limitations,errors:verified.result.errors,
+    progress:progress({request,result:{...verified.result,bound:true,partial:context.partial}})}
+}
+
+// The author supplies correspondence. Never guess identity from overlap,
+// output order, or an F number assigned after filtering.
+export function compare(initial:Check,verified:Check) {
+  function claim(index:number|null,output:number|null) {
     const before=index===null ? undefined : initial.claims[index]
     const after=output===null ? undefined : verified.claims[output]
+    if ((index!==null && !before) || (output!==null && !after))
+      throw new Error('Unknown finding index in draft or candidate')
     return {index,output,delivered:output===null ? null : verified.delivery.get(output)??null,
       ...difference(before,after),invalidBefore:before?.invalid,invalidAfter:after?.invalid}
   }
-  return {answer,changes:[
-    ...plan.map(row=>({...row,...reconcile(row.index,row.output)})),
-    ...findings.map((_,i)=>reconcile(null,final.length-findings.length+i)),
-  ],errors:verified.result.errors,progress:progress({request,result:{...verified.result,bound:true,partial:context.partial}})}
+  const a=new Set(initial.result.limitations),b=new Set(verified.result.limitations)
+  return {claim,limitations:{removed:[...a].filter(s=>!b.has(s)),added:[...b].filter(s=>!a.has(s))}}
 }

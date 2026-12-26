@@ -487,3 +487,34 @@ test('invalid transport bytes cannot close an answer, a literal replacement char
   const result=JSON.parse(cli(['answer',id],draft))
   assert.equal(result.findings[0].decision,draft.findings[0].decision)
 })
+
+test('compare complete answers before submission without guessing a match or merging rows', t=>{
+  const {cli,id,finding,draftFile,outside}=review(t,'eval')
+  const [contract,caller]=finding.refs
+  const calculation={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
+  const draft={requestId:id,findings:[finding],limitations:['check caller']}
+  writeFileSync(draftFile,JSON.stringify(draft))
+  const unrelated={...finding,decision:'another point'}
+  const revised={...finding,refs:[contract,calculation]}
+  const final={...draft,findings:[unrelated,revised],limitations:[]}
+  const args=['preflight',id,'--draft-file',draftFile,'--pair']
+  const comparison=JSON.parse(cli([...args,'0:1'],final))
+  const row=comparison.changes[0]
+  assert.equal(row.delivered,'F2')
+  assert.deepEqual(row.removed.map(p=>p.path),[caller.path])
+  assert.deepEqual(row.added.map(p=>p.line),[calculation.line])
+  assert.deepEqual(comparison.limitations.removed,draft.limitations)
+  for (const pair of ['-1:0','0:2','0:0.1','1:0']) cli([...args,pair],final,1)
+  const broken=JSON.parse(cli([...args,'0:1'],{...final,findings:[unrelated,{...revised,refs:[contract,outside]}]}))
+  assert.equal(broken.changes[0].delivered,null)
+  assert.equal(broken.changes[0].invalidAfter[0].index,1)
+  const noMatch=JSON.parse(cli([...args,'0:-'],{...final,findings:[]}))
+  assert.equal(noMatch.changes[0].removed.length,2)
+  assert.equal(noMatch.changes[0].output,null)
+  writeFileSync(draftFile,JSON.stringify({...draft,requestId:'other'}))
+  cli([...args,'0:1'],final,1)
+  assert.equal(JSON.parse(cli(['report',id])).status,'pending')
+  const answer=JSON.parse(cli(['answer',id],final))
+  assert.equal(answer.findings.length,2)
+  assert.equal(answer.findings[1].refs[1].line,calculation.line)
+})

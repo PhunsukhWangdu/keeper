@@ -1,5 +1,5 @@
 import { backtrack } from './backtrack.js'
-import { instructions, revisionKey } from './revision.js'
+import { compare, instructions, revisionKey } from './revision.js'
 import { isolation } from './critique.js'
 import { sourceFor } from './chain.js'
 import { distinctPositions, locationKey } from './citations.js'
@@ -37,8 +37,17 @@ function projection({claims,result}:ReturnType<typeof check>,request:Request) {
 const guidance=`先只读每条草稿自己选中的有效原行，尝试推翻其后果：这些行都不变时，未引出的计算、分支或交付动作能否让同一输入得到不同结果？定位第一处无法确定的步骤。再回原任务允许的材料补查。把真正决定差异的原行补到同一条 refs，说明从要求、触发到决定和最终交付的因果。核对下游修正和合法例外。
 核验表下标从 0 起。claims.index 对应草稿 findings，invalid.index 对应原 refs，selected 指向 lines 中本条已核实的位置。每行依次为原编号（若有）、侧别、路径、行号、原文。contract 与 target 仅表示是否引用起点契约与目标代码，null 表示未指定契约。不能用表下标作引文。无效引用按原协议回查，禁止猜号。位置正确不证明因果，不要堆引。证据不足就收窄主张、保留疑问和缺口。若草稿没有发现，核对实际结果和例外再决定。`
 
+type Options={
+  control?:boolean
+  backtrack?:boolean
+  isolate?:number
+  critiques?:string
+  revision?:boolean
+  pair?:{raw:string;index:number;output:number|null}
+}
+
 export function preflight(repo:string,request:Request,local:Local|undefined,raw:string,format:string,
-    {control,isolate,critiques,backtrack:trace,revision}:{revision?:boolean;control?:boolean;backtrack?:boolean;isolate?:number;critiques?:string}) {
+    {control,isolate,critiques,backtrack:trace,revision,pair}:Options) {
   const draft=bind(request,raw)
   const context=restore(repo,request,local)
   const {evidence,read}=context
@@ -62,7 +71,9 @@ ${JSON.stringify({requestId:request.id,draftSha256:reader.sha256})}${questions}`
   const proof=checked && projection(checked,request)
   if (format==='json' && checked) {
     const result={...checked.result,bound:true,partial:context.partial}
-    return JSON.stringify({requestId:request.id,progress:progress({request,result}),...proof,backtrack:hints?.table,revision:key},null,2)
+    const comparison=pair && compare(check(context,request.mode,bind(request,pair.raw)),checked)
+    return JSON.stringify({requestId:request.id,progress:progress({request,result}),...proof,backtrack:hints?.table,revision:key,
+      changes:pair && comparison && [comparison.claim(pair.index,pair.output)],limitations:comparison?.limitations},null,2)
   }
   const task=prompt(evidence,request.mode,request.id,context.format,read)
   const feedback=proof ? '\n'+guidance+'\n核验表 '+JSON.stringify(proof) : ''
