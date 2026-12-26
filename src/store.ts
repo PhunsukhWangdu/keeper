@@ -9,7 +9,7 @@ import { preferences } from './preferences.js'
 import { tasks } from './tasks.js'
 import { indexer } from './indexing.js'
 import { repository } from './git.js'
-import { support, type Assessment, type AssessmentRow } from './assessment.js'
+import { claimTicket, support, type Assessment, type AssessmentRow } from './assessment.js'
 import type { Feedback, Request, Result } from './review.js'
 
 class DamagedRecord extends Error {}
@@ -17,6 +17,10 @@ class DamagedRecord extends Error {}
 export type Run = { request:Request; result:Result|null }
 type Stored<T> = T | {state:'damaged'}
 export type FeedbackRow = Stored<Feedback>
+
+// Look up both the run and the ticket inside the signed-off opinion. A
+// misfiled objection must stay discoverable without scanning every review.
+const ticketKey = "CASE WHEN json_valid(data) THEN json_extract(data,'$.ticket') END"
 
 export function openStore(repo: string) {
   const { containsStorage, identity } = repository(repo).project()
@@ -38,6 +42,7 @@ export function openStore(repo: string) {
     CREATE TABLE IF NOT EXISTS experiments(seq INTEGER PRIMARY KEY, data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assessments(run TEXT REFERENCES runs(id), finding TEXT NOT NULL,
       data TEXT NOT NULL, fingerprint TEXT NOT NULL, UNIQUE(run,fingerprint));
+    CREATE INDEX IF NOT EXISTS assessments_by_ticket ON assessments(${ticketKey});
     CREATE TABLE IF NOT EXISTS observations(run TEXT REFERENCES runs(id), data TEXT NOT NULL, fingerprint TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS feedback(run TEXT REFERENCES runs(id), entry TEXT NOT NULL, fingerprint TEXT NOT NULL);
@@ -82,11 +87,17 @@ export function openStore(repo: string) {
       .run(id,entry.finding,data,hash('assessment:'+id+':'+entry.finding,data))
   }
 
-  function assessments(id:string):AssessmentRow[] {
-    return db.prepare('SELECT * FROM assessments WHERE run=? ORDER BY rowid').all(id).map(row=>{
+  function assessments({request,result}:Run):AssessmentRow[] {
+    const tickets=new Map(result?.findings.map(f=>[claimTicket(request,f),f.id]))
+    const rows=db.prepare(`SELECT * FROM assessments WHERE run=?
+      OR ${ticketKey} IN (SELECT value FROM json_each(?)) ORDER BY rowid`)
+      .all(request.id,JSON.stringify([...tickets.keys()]))
+    return rows.map(row=>{
       const finding=String(row.finding)
-      const entry=readEntry<Assessment>('assessment:'+id+':'+finding,row.data,row.fingerprint)
-      return 'state' in entry ? {finding,state:'damaged'} : entry
+      const entry=readEntry<Assessment>('assessment:'+request.id+':'+finding,row.data,row.fingerprint)
+      if (row.run!==request.id || 'state' in entry ||
+          entry.finding!==finding || tickets.get(entry.ticket)!==finding) return {finding,state:'damaged'}
+      return entry
     })
   }
 
@@ -100,7 +111,7 @@ export function openStore(repo: string) {
     db.exec('BEGIN')
     try {
       const notes=run.result?.bound ? feedback(id) : []
-      const records=findings.length ? assessments(id) : []
+      const records=findings.length ? assessments(run) : []
       const verification=citation==='id' || records.length ? support(findings,records,notes) : undefined
       return {...run,feedback:notes,verification}
     } finally { db.exec('COMMIT') }

@@ -5,6 +5,12 @@ import type { Run, FeedbackRow } from './store.js'
 
 type Finding = NonNullable<Run['result']>['findings'][number]
 
+// A pending request can be answered differently in two restored backups.
+// Bind the opinion to the exact finding on both issue and read.
+export function claimTicket(request:Run['request'],finding:Finding) {
+  return createHash('sha256').update(JSON.stringify([request.id,request.digest,finding])).digest('hex')
+}
+
 // The host supplies a separate judgment. Neither an evidence ID nor a
 // statement in the candidate answer can issue an assessment.
 export function verification(repo:string,run:Run,local:Local|undefined,id:string) {
@@ -13,7 +19,7 @@ export function verification(repo:string,run:Run,local:Local|undefined,id:string
   if (!finding || !result?.bound) throw new Error('Expected a retained finding')
   const {evidence,format,read}=restore(repo,request,local)
   const {decision,scenario,impact,refs}=finding
-  const ticket=createHash('sha256').update(JSON.stringify([request.id,request.digest,finding])).digest('hex')
+  const ticket=claimTicket(request,finding)
   const claim={id,decision,scenario,impact,refs:refs.map(({snapshot,...ref},i)=>({
     ...ref,id:'id' in ref ? ref.id as string : 'R'+(i+1)
   }))}

@@ -30,8 +30,9 @@ export function report({ request, result, feedback,verification }: Report, forma
     if (verification?.length) lines.push('','引用核验只确认位置。独立复核意见单列，不改变原答完成状态。')
     for (const f of result.findings) {
       const check=verification?.find(v=>v.finding===f.id)
-      const title=check ? ({pending:'待独立复核',unknown:'依据不足',refuted:'复核反驳',supported:'复核支持',disputed:'复核有分歧',damaged:'复核记录损坏'} as const)[check.state]
-        : f.verdict === 'risk' ? '风险' : '待确认'
+      const verdict=f.verdict === 'risk' ? '风险' : '待确认'
+      const title=check ? verdict+' · '+({pending:'待独立复核',unknown:'依据不足',refuted:'复核反驳',supported:'复核支持',disputed:'复核有分歧',damaged:'复核记录损坏'} as const)[check.state]
+        : verdict
       lines.push('', `## ${f.id} · ${title} · 引用文本 ${f.origin === 'unknown' ? '是否新增未知' : f.origin}`)
       literal([f.decision, '触发条件　' + f.scenario, '影响　' + f.impact,
         ...f.refs.map((r,i) => `${check ? ('id' in r ? r.id : 'R'+(i+1))+' ' : ''}${r.side} ${r.path}:${r.line} [${r.source}] ${r.quote}`)].join('\n'))

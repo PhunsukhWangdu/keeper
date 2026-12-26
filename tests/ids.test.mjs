@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -32,7 +33,7 @@ function project(t, initial) {
     const text = cli(['review','--format','prompt','--contract','terms.md','--citation','id',...args])
     return {id:text.match(/"requestId":"([^"]+)"/)[1], packet:JSON.parse(text.split('\n\n')[1])}
   }
-  return {write,commit,base,cli,review}
+  return {write,commit,base,cli,review,storage:env.KEEPER_HOME}
 }
 
 const finding = refs => ({decision:'Fee omitted',scenario:'second ordinary order',impact:'zero instead of one',refs})
@@ -158,6 +159,39 @@ test('only a separate assessment can support the exact claim and its own evidenc
   const next = cli(['replay',id]).match(/"requestId":"([^"]+)"/)[1]
   assert.deepEqual(submit(next).verification,report.verification)
   assess(next,positive,1)
+})
+
+test('a misfiled objection or an assessment restored onto another answer cannot certify a claim', t=>{
+  const {write,review,cli,storage}=project(t,'cost = 1\n')
+  write('cost = 0\n')
+  const {id,packet}=review('--worktree')
+  const refs=[packet.contract,packet.changes[0].versions.find(v=>v.side==='after')].map(v=>v.text.split(' ')[0])
+  const db=join(storage,readdirSync(storage).find(f=>f.endsWith('.sqlite')))
+  const submit=item=>cli(['answer',id],{requestId:id,findings:[item],limitations:[]})
+  const state=()=>JSON.parse(cli(['report',id])).verification[0].state
+  copyFileSync(db,db+'.pending')
+  submit(finding(refs))
+  const ticket=cli(['verify',id,'--finding','F1']).match(/"ticket":"([^"]+)"/)[1]
+  function assess(outcome,reason) {
+    cli(['assess',id,'--finding','F1','--reviewer','external'],{
+      ticket,finding:'F1',outcome,refs,reason,counterexample:'Check the waiver condition.'})
+  }
+  assess('supported','The ordinary fee is absent.')
+  assert.equal(state(),'supported')
+  copyFileSync(db,db+'.opinion')
+  assess('refuted','The order is waived.')
+  assert.equal(state(),'disputed')
+  const corrupted=new DatabaseSync(db,{enableForeignKeyConstraints:false})
+  corrupted.exec(`UPDATE assessments SET run='orphan' WHERE json_extract(data,'$.outcome')='refuted'`)
+  corrupted.close()
+  assert.equal(state(),'damaged')
+  copyFileSync(db+'.pending',db)
+  submit({...finding(refs),decision:'The fee doubled.'})
+  const restored=new DatabaseSync(db)
+  restored.prepare('ATTACH DATABASE ? AS backup').run(db+'.opinion')
+  restored.exec('INSERT INTO assessments SELECT * FROM backup.assessments')
+  restored.close()
+  assert.equal(state(),'damaged')
 })
 
 test('the evidence budget includes IDs for every additional code line', t=>{
