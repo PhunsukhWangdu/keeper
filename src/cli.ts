@@ -25,7 +25,7 @@ const usage = `keeper <command> [--repo DIR]
   probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
   observations RUN
   rsi diagnose RUN | rsi coverage RUN | rsi log
-  rsi learn RUN [--draft-file FILE [--critique-file FILE] [--backtrack]] < incident.json
+  rsi learn RUN [--draft-file FILE [--critique-file FILE] [--backtrack] [--revise]] < incident.json
   rsi freeze|models|methods < judge.json
   rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample
@@ -98,7 +98,7 @@ async function main() {
   const { base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
   const repo = realpathSync.native(values.repo)
   const options = new Map([
-    ['rsi', id==='select' ? ['approve'] : id==='learn' ? ['draft-file','critique-file','backtrack'] : []],
+    ['rsi', id==='select' ? ['approve'] : id==='learn' ? ['draft-file','critique-file','backtrack','revise'] : []],
     ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side','format']],
@@ -160,8 +160,10 @@ async function main() {
       if (id==='learn') {
         // Read each original input under its own bound. Only a host option
         // can name a file, never a field in the submitted incident.
-        if (data?.backtrack!==undefined) throw new Error('Request the comparison with --backtrack')
-        if (values.backtrack) data.backtrack=true
+        for (const name of ['backtrack','revise'] as const) {
+          if (data?.[name]!==undefined) throw new Error('Request the comparison with --'+name)
+          if (values[name]) data[name]=true
+        }
         if (data?.draft!==undefined) throw new Error('Pass the original draft with --draft-file')
         if (data?.critiques!==undefined) throw new Error('Pass the original critiques with --critique-file')
         if (values['draft-file']!==undefined) data.draft=await readOriginal(values['draft-file'])

@@ -432,3 +432,29 @@ test('a mixed revision cannot consume the request or pass as an empty final repo
   const {answer}=JSON.parse(cli(['revise',id,'--draft-file',draftFile],reply))
   assert.equal(JSON.parse(cli(['answer',id],answer)).findings.length,1)
 })
+
+test('a confirmed result can teach the loss of one anchor even when another anchor was added', t=>{
+  const {cli,id,draftFile,finding}=delivery(t,'eval','from rule import fee\n')
+  const [rule,call]=finding.refs
+  const binding={side:'after',path:'bill.py',line:1,quote:'from rule import fee'}
+  const value={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
+  const draft={requestId:id,findings:[{...finding,refs:[rule,call,binding]}],limitations:[]}
+  writeFileSync(draftFile,JSON.stringify(draft))
+  const independent={...finding,decision:'separate claim',refs:[rule,binding]}
+  cli(['answer',id],{...draft,findings:[independent,{...finding,refs:[rule,call,value]}]})
+  cli(['feedback',id,'confirmed','--finding','F2','--note','reproduced'])
+  const incident={feedback:1,draftIndex:0,check:'scope',comparison:'chain',basis:'delivery fee',exception:'free first',
+    refs:{requirement:[rule],trigger:[call],decision:[binding,value],result:[call]}}
+  const learn=['rsi','learn',id,'--draft-file',draftFile,'--revise']
+  const before=cli(['report',id])
+  assert.deepEqual(JSON.parse(cli(learn,incident)),{lesson:'scope:chain',trial:'revise',focus:['decision']})
+  const row=JSON.parse(cli(['rsi','log'])).events.at(-1).result.chain.draft.revision
+  assert.deepEqual([row.retained,row.removed,row.added],[[0,1,4],[2],[3]])
+  assert.equal(row.delivered,'F2')
+  assert.equal(before,cli(['report',id]))
+  cli(['feedback',id,'false-positive','--finding','F2','--note','counterexample'])
+  for (const feedback of [1,2]) assert.notEqual(JSON.parse(cli(learn,{...incident,feedback})).trial,'revise')
+  cli(['feedback',id,'missed','--note','no final finding'])
+  assert.notEqual(JSON.parse(cli(learn,{...incident,feedback:3})).trial,'revise')
+  assert.equal(JSON.parse(cli(['rsi','log'])).events.at(-1).result.chain.draft.revision.removed,null)
+})

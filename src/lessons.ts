@@ -8,12 +8,12 @@ import { citations, locationKey } from './citations.js'
 import { collect } from './evidence.js'
 import type { Local } from './local.js'
 import { bind, check as inspect, restore, statement, version } from './review.js'
-import type { FeedbackRow, Run } from './store.js'
+import type { Report } from './store.js'
 import { windows } from './windows.js'
 
 // Independent adjudication after a review. The host supplies the behavioral
 // reason and a legitimate counterexample. Keeper measures only evidence access.
-export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Local|undefined,
+export function derive(repo:string, run:Report, local:Local|undefined,
     data:Record<string,unknown>) {
   const {feedback,check,comparison,basis,exception,refs,method,observedIn} = data
   const entry = typeof feedback==='number' && Number.isSafeInteger(feedback) ? run.feedback[feedback-1] : undefined
@@ -25,9 +25,10 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const {evidence,read} = context
   const {draft,critiques,draftIndex}=data
   const traceDraft=data.backtrack===true
-  if ((traceDraft || critiques!==undefined || draftIndex!==undefined) &&
-      ((!traceDraft && typeof critiques!=='string') || draft===undefined || !Number.isSafeInteger(draftIndex)))
-    throw new Error('Provide a specific draftIndex, the draft and --backtrack or the critique file')
+  const revision=data.revise===true
+  if ((traceDraft || revision || critiques!==undefined || draftIndex!==undefined) &&
+      ((!traceDraft && !revision && typeof critiques!=='string') || draft===undefined || !Number.isSafeInteger(draftIndex)))
+    throw new Error('Provide a specific draftIndex, the draft and a requested comparison')
   if (draft!==undefined && (typeof draft!=='string' || comparison!=='chain'))
     throw new Error('Use original draft text with an evidence chain')
   const {scopeInput,range,contract} = evidence
@@ -107,6 +108,11 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
     const checked=inspect(context,request.mode,answer)
     const {claims,result}=checked
     const reader=isolation(request,raw,answer,checked)
+    if (revision || traceDraft) {
+      if (typeof draftIndex!=='number' || !claims[draftIndex] || !Array.isArray(answer.findings))
+        throw new Error('Expected a draft finding index starting at 0')
+      statement(answer.findings[draftIndex])
+    }
     const rows=[
       ...claims.map(({index,refs})=>({label:'draft['+index+']',refs})),
       ...observations(result),
@@ -122,24 +128,34 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
         role:row.role,initial:draftLabels[i].usedIn.includes('draft['+index+']'),
         final:delivered!==null && row.usedIn.includes(delivered),
       }))
-      const changed=(initial:boolean)=>delivered===null ? null :
-        roles.filter(role=>changes.some(r=>r.role===role && r.initial===initial && r.final!==initial))
-      return {index,delivered,focus:roles.filter(role=>changes.some(r=>r.role===role && !r.initial)),
-        gained:changed(false),lost:changed(true)}
+      const positions=(initial:boolean,final:boolean)=>delivered===null ? null :
+        changes.flatMap((r,i)=>r.initial===initial && r.final===final ? [i] : [])
+      const byRole=(indices:number[]|null)=>indices && roles.filter(role=>indices.some(i=>changes[i].role===role))
+      const removed=positions(true,false), added=positions(false,true)
+      const summary={index,delivered,focus:roles.filter(role=>changes.some(r=>r.role===role && !r.initial)),
+        gained:byRole(added),lost:byRole(removed)}
+      return {summary,retained:positions(true,true),removed,added}
+    }
+    function compareRevision(index:number) {
+      const {summary,...evidence}=comparisonFor(index)
+      const state=run.verification?.find(row=>row.finding===summary.delivered)?.state
+      // A conflicting or damaged record cannot justify recommending
+      // preservation. A pending claim can still have independent feedback.
+      const contested=state==='refuted' || state==='disputed' || state==='damaged' ||
+        run.feedback.some(row=>'state' in row || (row.finding===summary.delivered &&
+          (row.kind==='false-positive' || row.kind==='exception')))
+      return {...summary,...evidence,contested}
     }
     function compareOpinion(input:string) {
       const review=reader.read(input).find(row=>row.index===draftIndex)
       if (!review) throw new Error('Missing critique for the selected draftIndex')
       const {index,reply}=review
-      return {...comparisonFor(index),sha256:createHash('sha256').update(input).digest('hex'),
+      return {...comparisonFor(index).summary,sha256:createHash('sha256').update(input).digest('hex'),
         state:reply.state,role:reply.state==='gap' ? reply.role : undefined}
     }
     // Replay the bounded table before consulting the independent labels.
     // Credit a lead only when the other endpoint is in this exact claim.
-    function compareLinks(index:unknown) {
-      if (typeof index!=='number' || !claims[index] || !Array.isArray(answer.findings))
-        throw new Error('Expected a draft finding index starting at 0')
-      statement(answer.findings[index])
+    function compareLinks(index:number) {
       const {table,shown}=backtrack(context,checked)
       const refs=new Set(claims[index].refs.map(locationKey))
       const adjacent=new Set<string>()
@@ -151,13 +167,14 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
         const key=locationKey(label)
         return !refs.has(key) && adjacent.has(key) ? [i] : []
       })
-      return {...comparisonFor(index),partial:table.partial,omitted:table.omitted,
+      return {...comparisonFor(index).summary,partial:table.partial,omitted:table.omitted,
         sha256:createHash('sha256').update(JSON.stringify(table)).digest('hex'),
         linked,roles:roles.filter(role=>linked.some(i=>labels[i].role===role))}
     }
     return {source:'host',sha256:reader.sha256,cited,
       critique:typeof critiques==='string' ? compareOpinion(critiques) : undefined,
-      backtrack:traceDraft ? compareLinks(draftIndex) : undefined,
+      backtrack:traceDraft ? compareLinks(draftIndex as number) : undefined,
+      revision:revision ? compareRevision(draftIndex as number) : undefined,
       errors:result.errors.length,
       invalid:claims.flatMap(({index,invalid})=>invalid.map(issue=>({finding:index,...issue})))}
   }
