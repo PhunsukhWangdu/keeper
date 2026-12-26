@@ -14,7 +14,7 @@ function project(t, initial) {
   const git = (...args) => execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.invalid',
     ...args],{env,encoding:'utf8'}).trim()
   git('init','-q','--template=',repo)
-  const write = text => writeFileSync(join(repo,'fee.py'), text)
+  const write = (text,name='fee.py') => writeFileSync(join(repo,name), text)
   const commit = () => {
     git('-C',repo,'add','.')
     git('-C',repo,'commit','-qm','fees')
@@ -442,4 +442,23 @@ test('backtrack exposes how the delivered value was produced without changing th
   const result=JSON.parse(cli(['answer',id],draft))
   assert.equal(result.findings[0].refs.length,1)
   assert.equal(result.findings[0].verdict,'question')
+})
+
+test('a lookup uses the import in its own function, regardless of sibling order', t=>{
+  const {base,write,commit,cli}=project(t,'')
+  write('def measure(x):\n    return 2*x\n','twin.py')
+  write('def measure(x):\n    return x\n','single.py')
+  const functions=['twin','single'].map(name=>'def '+name+'(x):\n    from '+name+' import measure\n    return measure(x)')
+  for (const order of [functions,[...functions].reverse()]) {
+    write(order.join('\n')+'\n')
+    const task=cli(['review','--base',base,'--head',commit(),'--format','prompt','--mode','eval'])
+    const requestId=task.match(/"requestId":"([^"]+)"/)[1]
+    const {backtrack}=JSON.parse(cli(['preflight',requestId,'--backtrack'],{requestId,findings:[],limitations:[]}))
+    for (const [i,source] of order.entries()) {
+      const file=source.split(' ')[1].split('(')[0]+'.py'
+      const action=backtrack.links.find(l=>l.at[0]==='fee.py' && l.at[1]===3*i+3)
+      assert.ok(action.call.some(([path,line])=>path===file && line===2))
+      assert.ok(action.call.every(([path])=>path===file || path==='fee.py'))
+    }
+  }
 })

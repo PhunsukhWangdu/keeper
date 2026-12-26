@@ -7,8 +7,11 @@ import { windows, type Window } from './windows.js'
 
 type Kind='from'|'when'|'call'
 type Link={at:string;kind:Kind;to:string}
-type Body={writes:Map<string,Set<string>>;exits:Set<string>}
-type Definition={header:string;path:string;exits:Set<string>}
+type Binding=Import|Definition|null
+type Names=Map<string,Binding>
+type Body={writes:Map<string,Set<string>>;exits:Set<string>;names:Names;parent?:Body}
+type Call={at:string;name:string;scope:Body}
+type Definition={at:string;path:string;exits:Set<string>}
 type Import={name:string;module?:string;at:string}
 
 const functionKinds=new Set(['function_definition','function_declaration','function_expression',
@@ -17,13 +20,31 @@ const guards=new Set(['if_statement','elif_clause','while_statement','for_statem
 const assignments=new Set(['assignment','assignment_expression','augmented_assignment',
   'augmented_assignment_expression','variable_declarator'])
 
+// Different functions may each import a different implementation of the
+// same name. Keep conflicts within a scope unresolved, never last-wins.
+function bind(names:Names,local:string,item:Binding) {
+  const old=names.get(local)
+  if (old===undefined) names.set(local,item)
+  else if (old && item && old.at===item.at) {
+    if ('exits' in old && 'exits' in item) item.exits=old.exits
+    else if ('exits' in old || 'exits' in item || old.name!==item.name || old.module!==item.module)
+      names.set(local,null)
+  } else names.set(local,null)
+}
+
+function lookup({scope,name}:Call) {
+  for (let s:Body|undefined=scope;s;s=s.parent) {
+    if (s.names.has(name)) return s.names.get(name)
+  }
+}
+
 // Keep lexical relationships, not a simulated execution. Each visible window
 // is parsed independently. A gap between excerpts is not a fall-through edge.
-function scan(w:Window,root:SgNode,positions:(string|undefined)[]) {
-  const definitions:{name:string;fn:Definition}[]=[]
-  const imports=new Map<string,Import>()
+function scan(w:Window,root:SgNode,positions:(string|undefined)[],moduleNames:Names) {
+  const calls:Call[]=[]
+  let incomplete=false
   const edges:Link[]=[]
-  const body=():Body=>({writes:new Map(),exits:new Set()})
+  const body=(parent?:Body):Body=>({writes:new Map(),exits:new Set(),parent,names:parent?new Map():moduleNames})
   const pending:{node:SgNode;scope:Body;guard?:string}[]=[{node:root,scope:body()}]
   while (pending.length) {
     let {node,scope,guard}=pending.pop()!
@@ -35,21 +56,29 @@ function scan(w:Window,root:SgNode,positions:(string|undefined)[]) {
       const module=moduleName(source?.text(),true)
       for (const n of node.children()) if (n.isNamed() && n.id()!==source?.id()) {
         const name=(n.field('name')??n).text()
-        imports.set(n.field('alias')?.text()??name,{name,module,at})
+        bind(scope.names,n.field('alias')?.text()??name,{name,module,at})
       }
     }
     if (at && kind==='import_specifier') {
       const source=node.ancestors().find(a=>a.is('import_statement'))?.field('source')
       const name=node.field('name')?.text()
-      if (name) imports.set(node.field('alias')?.text()??name,{name,module:moduleName(source?.text().slice(1,-1),false),at})
+      if (name) bind(scope.names,node.field('alias')?.text()??name,{name,module:moduleName(source?.text().slice(1,-1),false),at})
     }
     if (functionKinds.has(kind)) {
-      scope=body()
+      const enclosing=scope
+      scope=body(enclosing)
       guard=undefined
       const parent=node.parent()
       const name=node.field('name') ?? (parent?.is('variable_declarator') ? parent.field('name') : null)
-      if (at && name?.is('identifier')) {
-        definitions.push({name:name.text(),fn:{path:w.path,header:at,exits:scope.exits}})
+      if (at && name?.is('identifier') && !parent?.parent()?.is('class_definition')) {
+        const fn={path:w.path,at,exits:scope.exits}
+        bind(enclosing.names,name.text(),fn)
+        scope.exits=fn.exits
+      }
+      const params=node.field('parameters')?.children() ?? [node.field('parameter')]
+      for (const p of params) {
+        const arg=p?.field('pattern') ?? p?.field('name') ?? p
+        if (arg?.is('identifier')) bind(scope.names,arg.text(),null)
       }
       if (kind==='arrow_function') {
         const value=node.field('body')
@@ -66,7 +95,7 @@ function scan(w:Window,root:SgNode,positions:(string|undefined)[]) {
       if (kind==='call' || kind==='call_expression') {
         if (node.parent()?.is('expression_statement')) scope.exits.add(at)
         const callee=node.field('function')
-        if (callee?.is('identifier')) edges.push({at,kind:'call',to:callee.text()})
+        if (callee?.is('identifier')) calls.push({at,name:callee.text(),scope})
       }
       if (kind==='identifier') {
         const name=node.text()
@@ -78,14 +107,21 @@ function scan(w:Window,root:SgNode,positions:(string|undefined)[]) {
           for (const to of previous) if (to!==at) edges.push({at,kind:'from',to})
         }
         if (write) {
+          const value=parent.field('value') ?? parent.field('right')
+          if (!value || !functionKinds.has(String(value.kind()))) bind(scope.names,name,null)
           if (previous) previous.add(at)
           else scope.writes.set(name,new Set([at]))
         }
       }
     }
-    for (const child of node.children().reverse()) if (child.isNamed()) pending.push({node:child,scope,guard})
+    for (const child of node.children().reverse()) {
+      // A recovering parser can synthesize a missing token without an ERROR node.
+      const {start,end}=child.range()
+      if (start.index===end.index) incomplete=true
+      if (child.isNamed()) pending.push({node:child,scope,guard})
+    }
   }
-  return {definitions,imports,edges}
+  return {calls,edges,incomplete}
 }
 
 const guide=`
@@ -114,9 +150,9 @@ function relations(windows:Window[],contract:string|undefined,labels:Map<string,
     if (!row.has(kind)) row.set(kind,new Set())
     row.get(kind)!.add(to)
   }
-  const definitions=new Map<string,Map<string,Definition>>()
-  const bindings=new Map<string,Map<string,Import>>()
-  const calls:{at:string;name:string;path:string;family:string}[]=[]
+  const bindings=new Map<string,Names>()
+  const calls:(Call & {family:string})[]=[]
+  const family=(lang:string)=>lang==='python'?'py:':'js:'
   let partial=false
   for (const w of windows) {
     if (w.side!=='after' || w.path===contract) continue
@@ -125,38 +161,38 @@ function relations(windows:Window[],contract:string|undefined,labels:Map<string,
     if (!lang) continue
     let root
     try { root=syntax(lang,w.text) } catch { partial=true;continue }
-    const family=lang==='python'?'py:':'js:'
     if (!bindings.has(w.path)) bindings.set(w.path,new Map())
     const positions=w.text.split('\n').map((_,i)=>{
       const key=locationKey({side:w.side,path:w.path,line:w.start+i})
       return labels.has(key) ? key : undefined
     })
-    const fragment=scan(w,root,positions)
-    for (const [name,item] of fragment.imports) bindings.get(w.path)!.set(name,item)
-    for (const {name,fn} of fragment.definitions) {
-      const key=family+name
-      if (!definitions.has(key)) definitions.set(key,new Map())
-      const variants=definitions.get(key)!
-      const old=variants.get(fn.header)
-      if (old) for (const line of fn.exits) old.exits.add(line)
-      else variants.set(fn.header,fn)
-    }
-    for (const edge of fragment.edges) {
-      if (edge.kind==='call') calls.push({at:edge.at,name:edge.to,path:w.path,family})
-      else add(edge)
-    }
+    const fragment=scan(w,root,positions,bindings.get(w.path)!)
+    partial ||= fragment.incomplete
+    for (const edge of fragment.edges) add(edge)
+    for (const call of fragment.calls) calls.push({...call,family:family(lang)})
   }
-  for (const {at,name,path,family} of calls) {
-    const imported=bindings.get(path)?.get(name)
-    const matches=definitions.get(family+(imported?.name??name))
-    if (!matches) continue
-    let choices=[...matches.values()]
-    if (imported) choices=choices.filter(fn=>moduleStem(fn.path)===imported.module)
-    else if (choices.some(fn=>fn.path===path)) choices=choices.filter(fn=>fn.path===path)
-    if (choices.length!==1) { partial=true;continue }
-    const fn=choices[0]
-    if (imported) add({at,kind:'call',to:imported.at})
-    add({at,kind:'call',to:fn.header})
+  const definitions=new Map<string,Definition[]>()
+  for (const [path,names] of bindings) for (const [name,item] of names) {
+    if (!item || !('exits' in item)) continue
+    const key=family(language(path))+name
+    if (!definitions.has(key)) definitions.set(key,[])
+    definitions.get(key)!.push(item)
+  }
+  for (const call of calls) {
+    const {at}=call
+    const binding=lookup(call)
+    if (binding===null) { partial=true;continue }
+    let fn:Definition
+    if (binding && 'exits' in binding) fn=binding
+    else {
+      const matches=definitions.get(call.family+(binding?.name??call.name))
+      if (!matches) continue
+      const choices=binding ? matches.filter(f=>moduleStem(f.path)===binding.module) : matches
+      if (choices.length!==1) { partial=true;continue }
+      fn=choices[0]
+      if (binding) add({at,kind:'call',to:binding.at})
+    }
+    add({at,kind:'call',to:fn.at})
     for (const exit of fn.exits) add({at,kind:'call',to:exit})
   }
   return {links,partial}
