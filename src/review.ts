@@ -1,4 +1,4 @@
-import { citations, type CitationMode } from './citations.js'
+import { citations, distinctPositions, positionKey, type VerifiedPosition, type CitationMode } from './citations.js'
 import { identifiers, showIds } from './identifiers.js'
 import { compact, windows, plain } from './windows.js'
 import { createHash, randomUUID } from 'node:crypto'
@@ -222,9 +222,8 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 // Both reporting and comparison treat citations as a set.
-export function findingKey(f: { decision:string; scenario:string; impact:string; refs:unknown[] }) {
-  // A daily lookup may address an already visible row by a different ID.
-  const locations=f.refs.map(ref=>JSON.stringify(ref, (key,value)=>key==='id'?undefined:value))
+export function findingKey(f: { decision:string; scenario:string; impact:string; refs:VerifiedPosition[] }) {
+  const locations=f.refs.map(positionKey)
   return JSON.stringify([f.decision, f.scenario, f.impact, [...new Set(locations)].sort()])
 }
 
@@ -245,6 +244,12 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
   function citation(value: unknown) {
     const {visible,...location} = resolve(value)
     return {...location,snapshot:evidence.range[location.side],source:visible ? 'packet' : 'repository'}
+  }
+
+  // Validate every submitted element before collapsing aliases. Preserve
+  // historical line/quote counts and never pool separate observations.
+  function retained(refs:ReturnType<typeof citation>[]) {
+    return protocol==='id' ? distinctPositions(refs) : refs
   }
 
   const errors: string[] = []
@@ -274,7 +279,7 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
         invalid.push({index,reason:error instanceof Error ? error.message : 'invalid citation'})
       }
     }
-    return {refs,invalid}
+    return {refs:retained(refs),invalid}
   }
 
   const limitations = items('limitations', string)
@@ -321,7 +326,7 @@ function check({ evidence, read, format, paths }: ReturnType<typeof restore>, mo
     // Even a malformed row owns its position in the original answer.
     const row = input && typeof input==='object' && !Array.isArray(input) ? object(input) : {}
     const invalid:string[] = []
-    const refs = items('refs',citation,row,invalid)
+    const refs = retained(items('refs',citation,row,invalid))
     const unknown = items('unknown',string,row,invalid)
     const text:Partial<Record<K,string>> = {}
     for (const key of keys) {

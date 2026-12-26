@@ -111,6 +111,12 @@ test('daily supplemental IDs resolve frozen files after edits and cannot enter e
   assert.deepEqual([first.source,first.line,first.quote],['packet',1,'charge = 0'])
   assert.deepEqual([ref.source,ref.snapshot,ref.side,ref.path,ref.line,ref.quote],
     ['repository',report.evidence.range.after,'after','fee.py',72,'invoice = charge'])
+  const next=cli(['replay',daily.id]).match(/"requestId":"([^"]+)"/)[1]
+  const comparison=JSON.parse(cli(['answer',next],{requestId:next,limitations:[],
+    findings:[finding([shown,visible,...Array(100).fill(extra)])]}))
+  assert.deepEqual(comparison.findings[0].refs.map(r=>r.line),[1,72])
+  const [pair]=JSON.parse(cli(['sample']))
+  assert.deepEqual(pair.shared.map(r=>r.line),[1,72])
   const rejected = JSON.parse(cli(['answer',fixed.id],{requestId:fixed.id,limitations:[],findings:[finding([extra])]},1))
   assert.deepEqual(rejected.findings,[])
   assert.equal(rejected.status,'incomplete')

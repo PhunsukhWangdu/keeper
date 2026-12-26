@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { findingKey, type Result } from './review.js'
+import { distinctPositions, positionKey } from './citations.js'
 import type { Run } from './store.js'
 
 type Answers = Result['findings']
@@ -76,8 +77,13 @@ export function preferences(db: DatabaseSync, hash:(id:string,data:string)=>stri
       const { range, changes, gaps, related, contract } = evidence
       const scope = {range, changes, gaps, related, contract}
       const A = blind(first.findings), B = blind(second.findings)
-      const facts = B.flatMap(f=>f.refs).map(r=>JSON.stringify(r))
-      const shared = A.flatMap(f=>f.refs).filter(r=>facts.includes(JSON.stringify(r)))
+      const facts = new Set(B.flatMap(f=>f.refs).map(positionKey))
+      const shared = distinctPositions(A.flatMap(f=>f.refs)).filter(r=>facts.has(positionKey(r)))
+        .map(r=>{
+          if (!('id' in r)) return r
+          const {id,...ref}=r
+          return ref
+        })
       return [{ id:row.id, scope, shared, A, B, limitations:{A:first.limitations,B:second.limitations} }]
     })
   }

@@ -3,6 +3,22 @@ import type { Window } from './windows.js'
 
 export type CitationMode = 'line' | 'quote' | 'id'
 type Location = {side:Side; path:string; line:number}
+export type VerifiedPosition = Location & {snapshot:string}
+
+// After verification, the frozen location identifies the complete line.
+// A packet ID and a daily lookup ID can refer to that very same line.
+export function positionKey(ref:VerifiedPosition) {
+  return JSON.stringify([ref.snapshot,ref.side,ref.path,ref.line])
+}
+
+export function distinctPositions<T extends VerifiedPosition>(refs:T[]) {
+  const positions=new Map<string,T>()
+  for (const ref of refs) {
+    const key=positionKey(ref)
+    if (!positions.has(key)) positions.set(key,ref)
+  }
+  return [...positions.values()]
+}
 
 // Coverage, eval validation and daily attribution must agree on complete
 // lines. Only a clipped final line needs a second read of the snapshot.
