@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto'
 import { readChain, missingLinks, roles, traceChain, type Role } from './chain.js'
 import { citationUses, groups, observations } from './diagnosis.js'
 import { lesson } from './checks.js'
 import { citations, locationKey } from './citations.js'
 import { collect } from './evidence.js'
 import type { Local } from './local.js'
-import { restore, version } from './review.js'
+import { bind, check as inspect, restore, version } from './review.js'
 import type { FeedbackRow, Run } from './store.js'
 import { windows } from './windows.js'
 
@@ -18,7 +19,11 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   if (typeof basis!=='string' || !basis.trim() || typeof exception!=='string' || !exception.trim())
     throw new Error('Provide independent grounds and a legitimate exception')
   const {request} = run
-  const {evidence,read} = restore(repo,request,local)
+  const context = restore(repo,request,local)
+  const {evidence,read} = context
+  const draft=data.draft
+  if (draft!==undefined && (typeof draft!=='string' || comparison!=='chain'))
+    throw new Error('Use original draft text with an evidence chain')
   const {scopeInput,range,contract} = evidence
   const index = citations(read).index
   const original = index(windows(evidence))
@@ -29,8 +34,8 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   type Reference = ReturnType<typeof original.resolve> & {role?:Role}
   const locations = ():Reference[] => {
     if (comparison==='chain') {
-      if (entry.kind!=='missed' || observedIn!==undefined)
-        throw new Error('Provide a reproduced miss and independent evidence for each link')
+      if ((entry.kind!=='missed' && draft===undefined) || observedIn!==undefined)
+        throw new Error('Provide a reproduced miss or a draft comparison, with independent evidence for each link')
       const chain=readChain(refs,ref=>{
         if (!ref || typeof ref!=='object' || Array.isArray(ref)) throw new Error('Expected a citation')
         return original.resolve(ref as Record<string,unknown>,'quote',false)
@@ -58,7 +63,8 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
       throw new Error('Expected a confirmed finding or a missed issue with independent citations')
     return refs.map(ref=>original.resolve(ref,'quote',false))
   }
-  const uses = citationUses(run.result)
+  const finalRows = [...groups(run.result)]
+  const uses = citationUses(finalRows)
   const labels = locations().map(label=>({...label,usedIn:uses(label)}))
   function measure(options:typeof scopeInput) {
     const packet = collect(repo,range.base,range.after,contract?.path,options,local,{citation:request.citation}).evidence
@@ -88,9 +94,21 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const direct = measure({...scopeInput,lesson:name})
   const extended = direct.every(Boolean) ? direct : measure({...scopeInput,lesson:name+':trace'})
   const trace = extended.some((shown,i)=>shown && !direct[i]) && direct.every((shown,i)=>!shown || extended[i])
+  // The host keeps the raw draft and establishes when it was produced.
+  // Recheck, never accept the host's cached diagnosis or align rows by order.
+  function compareDraft(raw:string) {
+    const {claims,result}=inspect(context,request.mode,bind(request,raw))
+    const rows=claims.map(({index,refs})=>({label:'draft['+index+']',refs}))
+    const draftUses=citationUses(rows)
+    const {cited}=traceChain(labels.map(ref=>({...ref,usedIn:draftUses(ref)})),rows)
+    return {source:'host',sha256:createHash('sha256').update(raw).digest('hex'),cited,
+      errors:result.errors.length,
+      invalid:claims.flatMap(({index,invalid})=>invalid.map(issue=>({finding:index,...issue})))}
+  }
   const chain=comparison==='chain' ? {
     originalContract:contract?.path ?? null,
-    ...traceChain(labels,[...groups(run.result)]),
+    ...traceChain(labels,finalRows),
+    draft:draft===undefined ? undefined : compareDraft(draft),
   } : undefined
   const result = {...receipt,chain,lesson:trace ? name+':trace' : name,
     evidence:labels.map(({visible,...location},i)=>({...location,original:visible,

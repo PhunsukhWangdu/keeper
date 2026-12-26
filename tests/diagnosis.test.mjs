@@ -196,3 +196,33 @@ test('learning compares a reproduced path with each original claim, without pool
   assert.equal(receipt.evidence.find(r=>r.role==='decision').usedIn[0],'F2')
   assert.deepEqual(JSON.parse(cli(['report',id])).findings.map(f=>f.refs.length),[2,1])
 })
+
+test('a host draft and a confirmed delivery can be compared without pooling evidence or exporting the incident', t=>{
+  const {cli,id,finding}=review(t,'daily')
+  const [rule,call]=finding.refs
+  const charge={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
+  const raw=JSON.stringify({requestId:id,limitations:[],findings:[
+    {...finding,decision:'private draft only',refs:[rule,call,{...charge,line:3}]},
+    {...finding,refs:[charge]},
+  ]})
+  cli(['answer',id],{requestId:id,limitations:[],findings:[{...finding,refs:[rule,call,charge]}]})
+  cli(['feedback',id,'confirmed','--finding','F1','--note','fee reproduced locally'])
+  const before=cli(['report',id])
+  const data={feedback:1,check:'scope',comparison:'chain',draft:raw,
+    refs:{requirement:[rule],trigger:[call],decision:[charge],result:[call]},
+    basis:'charged on first delivery',exception:'second delivery'}
+  const learn=['rsi','learn',id]
+  for (const draft of [raw.replace(id,'elsewhere'),'not JSON',null]) cli(learn,{...data,draft},1)
+  assert.deepEqual(JSON.parse(cli(learn,data)),{lesson:'scope:chain',trial:'preflight'})
+  const log=cli(['rsi','log'])
+  assert.doesNotMatch(log,/private draft only/)
+  const {events}=JSON.parse(log)
+  assert.equal(events.length,1)
+  const {chain}=events[0].result
+  assert.equal(chain.draft.cited['draft[0]'].decision,'none')
+  assert.equal(chain.draft.cited['draft[1]'].decision,'all')
+  assert.equal(chain.draft.cited['draft[1]'].trigger,'none')
+  assert.equal(chain.cited.F1.decision,'all')
+  assert.deepEqual(chain.draft.invalid.map(x=>[x.finding,x.index]),[[0,2]])
+  assert.equal(cli(['report',id]),before)
+})

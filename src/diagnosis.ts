@@ -125,10 +125,10 @@ export function progress({request:{evidence},result}:Run) {
 
 // An exact location can occur in several outputs. This only records use of
 // evidence, not whether a model understood the rule or missed a root cause.
-export function citationUses(result:Run['result']) {
+export function citationUses(rows:Iterable<{label:string;refs:Pick<Citation,'side'|'path'|'line'>[]}>) {
   type Place = Pick<Citation,'side'|'path'|'line'>
   const uses = new Map<string,Set<string>>()
-  for (const {label,refs} of groups(result)) {
+  for (const {label,refs} of rows) {
     for (const ref of refs) {
       const id=locationKey(ref)
       if (!uses.has(id)) uses.set(id,new Set())
