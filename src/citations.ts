@@ -58,7 +58,9 @@ export function citations(read:(side:Side,path:string)=>Source|undefined) {
     // Matching ignores outer whitespace. Evidence shown on its own must
     // retain it. Eval can only quote bytes present in a verified window.
     function verbatim(ref:Location & {quote:string},packetOnly:boolean) {
-      if (exposed(ref)===ref.quote) return rows.get(key(ref))!.text
+      const row=rows.get(key(ref))
+      // A normalized match cannot tell whether a clipped suffix was whitespace.
+      if (row && (packetOnly || !row.clipped) && exposed(ref)===ref.quote) return row.text
       if (!packetOnly) {
         const line=file(ref.side,ref.path)[ref.line-1]
         if (line?.trim()===ref.quote) return line

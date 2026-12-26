@@ -396,3 +396,21 @@ test('moving a statement out of a branch changes what the isolated reader sees',
   })
   assert.notEqual(...tasks)
 })
+
+test('daily restores a clipped line from its snapshot, eval never adds unseen whitespace', t=>{
+  const {write,cli,commit,base}=project(t,'previous = 0\n')
+  for (const space of [' ','']) {
+    const lines=['text = """x'+space,'"""','print(text[1] == " ")']
+    write('#'+'a'.repeat(3987)+'\n'+lines.join('\n')+'\n')
+    const head=commit()
+    for (const mode of ['daily','eval']) {
+      const task=cli(['review','--base',base,'--head',head,'--mode',mode,'--format','prompt','--citation','line'])
+      const requestId=task.match(/"requestId":"([^"]+)"/)[1]
+      const refs=lines.map((quote,i)=>({side:'after',path:'fee.py',line:i+2,quote}))
+      const draft={requestId,findings:[finding(refs)],limitations:[]}
+      const {prompt}=JSON.parse(cli(['preflight',requestId,'--isolate','0'],draft))
+      const shown=JSON.parse(prompt.split('\n').at(-1)).lines.map(row=>row[3])
+      assert.deepEqual(shown,mode==='daily' ? lines : [lines[0].trimEnd()])
+    }
+  }
+})
