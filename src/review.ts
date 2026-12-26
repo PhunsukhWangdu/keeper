@@ -278,13 +278,16 @@ function check({ evidence, read, format }: ReturnType<typeof restore>, mode: Mod
   })
   // Keep usable fields when an observation is only partially backed.
   // Observations never create findings or establish semantic success.
-  function observation<K extends string>(fields:Record<string,unknown>, keys:K[], label:string) {
+  function observation<K extends string>(rows:Record<string,unknown>[], keys:K[], label:string) {
     const invalid:string[] = []
-    const refs = items('refs',citation,fields,invalid)
-    const unknown = items('unknown',string,fields,invalid)
+    // A repeated number cannot settle the question. Keep the checkable
+    // evidence and open issues from every row, irrespective of order.
+    if (rows.length>1) invalid.push('repeated goal')
+    const refs = rows.flatMap(row=>items('refs',citation,row,invalid))
+    const unknown = rows.flatMap(row=>items('unknown',string,row,invalid))
     const text:Partial<Record<K,string>> = {}
-    for (const key of keys) {
-      try { text[key] = string(fields[key]) }
+    for (const row of rows) for (const key of keys) {
+      try { text[key] = (text[key] ? text[key]+'\n' : '') + string(row[key]) }
       catch { invalid.push(key+': expected nonempty text') }
     }
     if (invalid.length) errors.push(label+': '+invalid.join(', '))
@@ -295,21 +298,20 @@ function check({ evidence, read, format }: ReturnType<typeof restore>, mode: Mod
     if (!needsContrast(evidence)) return
     const input = answer.contrast
     const fields = input && typeof input==='object' && !Array.isArray(input) ? object(input) : {}
-    return observation(fields,['pair','expected','before','after'],'contrast')
+    return observation([fields],['pair','expected','before','after'],'contrast')
   }
   const contrast = comparison()
   const expected = targets(evidence.scopeInput)
-  const seenGoals = new Set<number>()
-  const observations = expected.length ? items('goals',item=>{
+  const byTarget = expected.map(()=>Array<Record<string,unknown>>())
+  if (expected.length) items('goals',item=>{
     const fields = object(item)
     const {goal} = fields
-    if (typeof goal!=='number' || !Number.isSafeInteger(goal) || goal<1 || goal>expected.length || seenGoals.has(goal))
-      throw new Error('unknown or repeated goal')
-    seenGoals.add(goal)
-    return {goal,...observation(fields,['observation'],'goal '+goal)}
-  }) : []
+    if (typeof goal!=='number' || !Number.isSafeInteger(goal) || goal<1 || goal>expected.length)
+      throw new Error('unknown goal')
+    byTarget[goal-1].push(fields)
+  })
   const goals = expected.length ? expected.map(({target,kind},i)=>{
-    const value = observations.find(entry=>entry.goal===i+1)
+    const value = byTarget[i].length ? observation(byTarget[i],['observation'],kind+' '+(i+1)) : undefined
     return {target,kind:evidence.scopeInput.revisit ? kind : undefined,state:'unverified',goal:i+1,...value}
   }) : undefined
   return { contrast, goals, diagnostics, findings: findings.map((f, i) => ({ ...f, id: `F${i + 1}` })), limitations, errors }

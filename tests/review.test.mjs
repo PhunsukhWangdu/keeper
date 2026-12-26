@@ -1493,10 +1493,36 @@ test('daily revisit isolates unresolved claims from requirements and stays on th
   assert.equal(checked.progress.uncheckedQuestions,0)
   assert.equal(checked.goals[1].kind,'question')
   assert.equal(revisit(id).status,1)
+  assert.equal(cli(repo,['feedback',id,'missed','--note','second effect']).status,0)
+  const data={feedback:1,check:'scope',comparison:'contrast',basis:'omitted',exception:'optional',refs:[ref]}
+  assert.equal(cli(repo,['rsi','learn',id],data).status,0)
+  const receipt=JSON.parse(cli(repo,['rsi','log']).stdout).events[0].result
+  assert.deepEqual(new Set(receipt.evidence[0].usedIn),
+    new Set(['goal 1','question 2','question 3','question 4','contrast']))
   const replayed=cli(repo,['replay',id]).stdout
   assert.equal(replayed.replaceAll(requestId(replayed),'ID'),text.replaceAll(id,'ID'))
   assert.ok(!text.includes(original))
   assert.deepEqual(JSON.parse(cli(repo,['report',original]).stdout),prior)
   const holdout=respond(repo,base,commit(),'eval',{limitations:[topic],findings:[]})
   assert.equal(revisit(holdout.id).status,1)
+})
+
+test('conflicting answers to a follow-up cannot close it in either order', t=>{
+  const {repo,write,commit}=project(t)
+  write('a.py','flag = False')
+  const before=commit()
+  write('a.py','flag = True')
+  const original=respond(repo,before,commit(),'daily',{limitations:['scope?'],findings:[]})
+  const first={goal:1,observation:'enabled',refs:[{side:'after',path:'a.py',line:1,quote:'flag = True'}],unknown:[]}
+  const second={...first,unknown:['retry?']}
+  for (const goals of [[first,second],[second,first]]) {
+    const id=requestId(cli(repo,['revisit',original.id]).stdout)
+    const answer=JSON.parse(cli(repo,['answer',id],{requestId:id,goals,limitations:[],findings:[]}).stdout)
+    assert.equal(answer.status,'incomplete')
+    assert.equal(answer.progress.uncheckedGoals,0)
+    assert.equal(answer.progress.uncheckedQuestions,1)
+    const next=requestId(cli(repo,['revisit',id]).stdout)
+    const scope=JSON.parse(cli(repo,['report',next]).stdout).evidence.scopeInput
+    assert.deepEqual(scope.revisit.questions,['scope?','retry?'])
+  }
 })
