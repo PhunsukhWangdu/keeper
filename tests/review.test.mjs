@@ -1333,3 +1333,18 @@ test('a confirmed daily finding can teach retrieval without being reclassified a
   assert.deepEqual(JSON.parse(retry({refs}).stdout),{method:'flow'})
   assert.deepEqual(JSON.parse(cli(repo,['report',miss.id]).stdout).findings,[])
 })
+
+test('a later pass resolves earlier clipping only when the same side supplies the missing content', t=>{
+  const {repo,write,commit}=project(t)
+  write('handler.py','from core import price\nfrom store import save\ndef handle(n): return save(price(n))\n')
+  for(const padding of ['# note\n'.repeat(6),'#'+'big '.repeat(250)+'\n']) {
+    write('store.py','def save(n):\n    return n + OFFSET\n'+padding+'OFFSET = 10\n')
+    write('core.py','def price(n): return n\n')
+    const base=commit()
+    write('core.py','def price(n): return n+1\n')
+    const head=commit()
+    const report=(...args)=>respond(repo,base,head,'eval',{findings:[],limitations:[]},'--method','flow',...args)
+    assert.equal(report().status,'incomplete')
+    assert.equal(report('--lesson','lifecycle:interrupt:trace').status,'reviewed')
+  }
+})

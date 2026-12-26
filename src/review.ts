@@ -249,8 +249,10 @@ export async function review(repo: string, request: Request, receive: () => Prom
   const start = Date.now()
   let result
   let bound = false
+  let partial = false
   try {
     const context = restore(repo, request, local)
+    partial = context.partial
     const answer = object(JSON.parse(await receive()))
     if (answer.requestId !== request.id) throw new Error('Missing or mismatched requestId')
     bound = true
@@ -260,9 +262,7 @@ export async function review(repo: string, request: Request, receive: () => Prom
       error instanceof Error ? error.message : 'response failed'] }
   }
   const { evidence } = request
-  const incomplete = result.goals?.some(g=>g.state!=='cited') || result.errors.length || result.limitations.length || evidence.gaps.length ||
-    evidence.related.some(r => r.excerpt.clipped) ||
-    (evidence.scopeInput.method==='flow' && evidence.extra?.some(w=>w.clipped))
+  const incomplete = result.goals?.some(g=>g.state!=='cited') || result.errors.length || result.limitations.length || evidence.gaps.length || partial
   return {
     requestId: request.id, bound, checkedBy:version, cost: null, status: incomplete ? 'incomplete' : 'reviewed', model: model?.trim() || null,
     finishedAt: new Date().toISOString(), responseWaitAndCheckMs: Date.now() - start, ...result,

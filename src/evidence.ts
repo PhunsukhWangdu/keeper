@@ -1,5 +1,5 @@
 import { flow } from './flow.js'
-import { edits, extend, type Hints } from './windows.js'
+import { coverageOf, edits, extend, type Hints, type Window } from './windows.js'
 import { excluded } from './content.js'
 import { snapshots, type Source } from './snapshots.js'
 import { snapshotId, type Local } from './local.js'
@@ -163,6 +163,7 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
   // Layer the optional searches. A new pass may spend savings from the
   // description of a link, never the space of an earlier code window.
   const edited = scope.method ? extend(packet,hints,scope.method==='numbered') : undefined
+  const omitted:Window[] = []
   function supplement() {
     if (!files) return edited
     const links = flow(files, changed, names=>git.search(local ? range.before : range.after,names)
@@ -176,14 +177,22 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
         for (const reason of reasons) gaps.delete(reason)
         trace.push({path,state:source?'read':'skipped',reason:reasons.join(', ') || undefined})
     })
-    const budget = {omitted:false}
-    const extra = extend({...packet,extra:edited},links.hints,false,budget)
-    if (budget.omitted) gaps.add('Flow budget exhausted')
+    const extra = extend({...packet,extra:edited},links.hints,false,omitted)
     if (links.limited || trace.some(r=>r.reason)) gaps.add('Flow incomplete')
     return extra
   }
   const extra = supplement()
   if (next.size) search(next,true)
+  let partial = related.some(r=>r.excerpt.clipped)
+  if (files) {
+    const covered = coverageOf({...packet,extra})
+    if (omitted.some(w=>!covered(w,w.start))) gaps.add('Flow budget exhausted')
+    const clipped = [...related.map(r=>r.excerpt),...(extra ?? [])].filter(w=>w.clipped)
+    partial = [...new Set(clipped.map(w=>w.side+':'+w.path))].some(key=>{
+      const file = files.get(key)
+      return !file || !covered(file.source)
+    })
+  }
   const evidence = {
     scopeInput: scope, checks: checks(signals(changes), scope.disabled ?? [], scope.strategy, focus),
     local: local && { kind: local.kind, included: local.included, omitted: local.omitted, initial: range.before === 'empty' },
@@ -193,5 +202,5 @@ export function collect(cwd: string, base: string, head: string, contract?: stri
     scope: files ? 'Up to two hops. Links are clues.' : followLinks ? 'Up to two heuristic name matches from changes. Verify the actual call path and exceptions. No verdict.' : 'Heuristic one-hop matches, one site per related file. Dynamic or aliased references may be missing. No verdict.',
   }
   // Keep the snapshot reader local. Only the evidence packet crosses the model boundary.
-  return { evidence, read }
+  return { evidence, read, partial }
 }

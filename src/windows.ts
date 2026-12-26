@@ -95,14 +95,12 @@ export type Hints = Iterable<{source:Source; line:number}>
 
 // Spend only saved bytes. Interleave files so one large edit cannot consume
 // all the evidence budget before another file gets its first opportunity.
-export function extend(packet:Packet, hints:Hints[], labels=false, flow?:{omitted:boolean}) {
+export function extend(packet:Packet, hints:Hints[], labels=false, omitted?:Window[]) {
   const {changes,related} = packet
   const extra:Window[] = [...(packet.extra ?? [])]
-  let remaining = size({changes,related}) - size(compact({changes,related,extra},labels,!!flow))
-  if (remaining<0) {
-    if (flow && hints.length) flow.omitted=true
-    return packet.extra
-  }
+  const flow = !!omitted
+  let remaining = size({changes,related}) - size(compact({changes,related,extra},labels,flow))
+  if (remaining<0 && !flow) return
   const covered = new Map<string,Set<number>>()
   function rows(side:Side,path:string) {
     const key = side+':'+path
@@ -141,9 +139,30 @@ export function extend(packet:Packet, hints:Hints[], labels=false, flow?:{omitte
       const snippet = block(next.value)
       const cost = size(labels ? numbered(snippet) : snippet) + Number(extra.length>0)
       if (cost<=remaining) { remaining-=cost; extra.push(next.value) }
-      else if (flow) flow.omitted=true
+      else omitted?.push(next.value)
       return true
     })
   }
-  return extra
+  return remaining<0 ? packet.extra : extra
+}
+
+// A later pass can supply part or all of a window omitted by an earlier
+// pass. Compare the actual text, including clipped line endings, on one side.
+export function coverageOf(packet:Packet) {
+  const shown = new Map<string,Map<number,string>>()
+  for (const w of windows(packet)) {
+    const key = w.side+':'+w.path
+    if (!shown.has(key)) shown.set(key,new Map())
+    const lines = shown.get(key)!
+    w.text.split('\n').forEach((value,i)=>{
+      const line = w.start+i
+      if (!lines.has(line) || lines.get(line)!.length<value.length) lines.set(line,value)
+    })
+  }
+  return (source:Source,start=1)=>{
+    const lines = shown.get(source.side+':'+source.path)
+    const content = source.text.split('\n')
+    if (content.at(-1)==='') content.pop()
+    return content.every((value,i)=>lines?.get(start+i)===value)
+  }
 }
