@@ -320,7 +320,7 @@ export async function review(repo: string, request: Request, receive: () => Prom
   const start = Date.now()
   let result
   let bound = false
-  let partial = false
+  let partial:boolean|undefined
   try {
     const context = restore(repo, request, local)
     partial = context.partial

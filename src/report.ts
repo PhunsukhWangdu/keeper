@@ -24,7 +24,7 @@ export function report({ request, result, feedback }: Run & {feedback:FeedbackRo
       `材料缺口 ${summary.gaps} 项，模型自述限制 ${summary.limitations} 项，未核实完整的目标 ${summary.uncheckedGoals} 项。`)
     if (summary.uncheckedQuestions) lines.push('尚未核实的追查项 '+summary.uncheckedQuestions+' 项。')
     if (summary.partial) lines.push('关联材料有截取，补查引用仅证明对应行。')
-    if (summary.partial===null) lines.push('旧记录未保存最终截取状态。')
+    if (summary.partial===null) lines.push('没有可核实的最终截取状态。')
     if (summary.outside) lines.push(`各项记录共 ${summary.outside} 次包外快照引用通过核验。`)
     if (!result.findings.length) lines.push('', '没有可报告的发现，不能据此判定通过。')
     for (const f of result.findings) {
