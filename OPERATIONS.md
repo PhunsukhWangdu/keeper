@@ -75,6 +75,44 @@ k rsi log
 
 对照 `result.chain.draft.cited` 与 `result.chain.cited`，自行为同一业务主张配对。查看草稿坏引下标和终稿被过滤的位置。如果补到决定行却丢了原条款，仍然缺证。换项目时仅携带返回的查法和可试用的 preflight 步骤，重新取证。反馈内容、判断依据、草稿和日志都留在原项目一侧。
 
+### 对照草稿和终稿
+
+**日常建议先用普通回答。** 两份 JSON 都按同一请求生成，放在项目外，先别执行 answer。可把这段交给当前 Codex 对话。
+
+> 保留初稿原文。逐条确认复查稿里的对应主张，重排后按内容配对。用 Keeper 比较两稿，检查新引是否真能证明这一步。对消失的关键原行，确认有没有等价依据或反证。若其余引文全成立，用户结果还能相反吗？能就补查或收窄结论，写明未决。允许有据撤回，不要把旧引用全拼回去。最后只提交一次。
+
+用上文的 k 函数。假设初稿第一条移到终稿第二条，初稿第二条已经撤回。下标从 0 开始，按两份原始 findings 排列。
+
+```bash
+k preflight RUN --draft-file draft.json --pair 0:1 --pair 1:- < final.json
+```
+
+只有一条且位置没变就用 `--pair 0:0`。每个配对单独显示。先看 `draftErrors` 和 `errors`，再看 `changes` 中的 `removed`、`added` 和 `delivered`。终稿某条没能进入报告时，仍可能有一些位置通过核验。若有新发现，另核其完整因果。检查 `limitations.removed` 里的疑问是否真已解决。确认完再用原来的 `k answer RUN --model '实际使用的模型' < final.json`。评测中禁止计划外补答。
+
+**另一个选项是逐条修订。** 适合不想重抄长引文的场合，仍在试用。把原稿保存在同一文件中，连末尾换行都不要改。将第一条命令的完整输出交给审查者，将其原样回复存为 reply.json。
+
+```bash
+k preflight RUN --format prompt --revise < draft.json > revise.txt
+k revise RUN --draft-file draft.json < reply.json > expanded.json
+```
+
+只有成功展开后才继续。检查 expanded.json 中的证据变化、删除理由、错误和限制，核实保留的原话与新证据是否相符。只提取 `answer`，按原协议预检。确认后再交付。
+
+```bash
+node -e 'const fs=require("node:fs"); const x=JSON.parse(fs.readFileSync("expanded.json","utf8")); console.log(JSON.stringify(x.answer))' > final.json
+k preflight RUN < final.json
+k answer RUN --model '实际使用的模型' < final.json
+```
+
+**让下一次审查受益。** 按[证据链示例](#把一条发现追到用户结果)独立核实事实并登记反馈。incident.json 填入从 1 开始的反馈编号 `feedback` 和从 0 开始的原稿 `draftIndex`。两种交稿方式都可以复盘。
+
+```bash
+k rsi learn RUN --draft-file draft.json --revise < incident.json
+k rsi log
+```
+
+例如返回 `{"lesson":"scope:chain","trial":"revise","focus":["requirement","trigger"]}`，说明这次已确认的发现少了标注中的原要求和入口依据。换项目时只带这条建议。对照新项目自己的要求和入口，先检查旧依据有没有被合理替换，再决定是否试用逐条修订。原始代码、反馈、回答和标注都留在本项目。[协议和限制](REFERENCE.md#复查证据的增删) · [验收记录](docs/p16.md)
+
 ### 从结果往回查
 
 当草稿写清了出错现象，却没证明中间哪一步决定结果时，可以把下面这段话交给原审查者。
@@ -230,7 +268,7 @@ k rsi diagnose "$run"
 
 复核需要单独的人或会话。只给它 `verify` 的输出。daily 可以只读补查，eval 只能看固定包。没有独立复核就保留待确认。证据不足时，另启 `replay` 做新审查。不要替原答补编号、把复核者新找到的材料算成第一次的命中，或对评测题重试择优。参见[规则与状态](REFERENCE.md#证据编号与独立复核)。
 
-共享项目库的客户端请一起升级到 0.15.0。0.14.0 不支持逆查。0.13.0 不支持单条隔离复核。0.12.0 不支持交付前预检，0.11.0 不认识分组复核，更早的客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与 P11 发布版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
+共享项目库的客户端请一起升级到 0.16.0。0.15.0 不认识修订消息，切勿把它传给旧版 answer。0.14.0 不支持逆查。0.13.0 不支持单条隔离复核。0.12.0 不支持交付前预检，0.11.0 不认识分组复核，更早的客户端无法核对编号或显示复核意见。0.10.0 只用于未发布的 P10 试验。P11 中间构建 `3aeb852` 与 P11 发布版同为 0.11.0，部分长包的预算不同，无法回放时请在副本上使用原提交。
 
 ### 把一条发现追到用户结果
 

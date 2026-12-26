@@ -25,6 +25,33 @@
 
 `rsi log` 中 `result.chain.draft` 记录来源 host、原文 SHA-256、错误数、各发现的失效引用和逐项位置覆盖。draft[i] 从零编号，含在正式核验中会被过滤的项。目标、追问和对照分别记。完整草稿不写入日志。终稿照常按 F 编号、filtered[i] 和各项观察记录。不跨行拼证，不自动配对，不因某组位置齐全判定主张成立。普通草稿对照只返回通用 lesson 和 `trial: "preflight"`，提示可另行对照，不自动启用。[操作步骤](OPERATIONS.md#交付前检查草稿)
 
+## 复查证据的增删
+
+`preflight RUN --draft-file FILE --pair I:J < candidate.json` 比较同一待答请求的两份完整回答。I 是初稿 findings 原下标，J 是候选稿原下标，均从 0 起。用 `I:-` 明示无对应项。可重复传 `--pair`，按顺序分别列出，不合并多行的证据。未指定的部分不自动推断对应关系。越界或请求不匹配时失败。限 JSON 输出，可加 `--backtrack`，该表针对候选稿。
+
+### 逐条修订消息
+
+原稿必须有 findings 数组，零发现用空数组。缺少数组或类型错误时无法定位要改的原行，可用普通预检查看原因。
+
+`preflight RUN --revise` 返回 `revision`。加 `--format prompt` 生成完整复查任务，可联用 `--backtrack` 和单条复核的 `--critique-file`，不与 control、isolate、note 或 pair 混用。revision 由请求编号、原材料摘要和精确草稿字符串共同确定。它能发现错用文件，不能证明消息来源、先后、授权或语义对应。宿主保留原文与收发记录。
+
+`revise RUN --draft-file FILE < reply.json` 展开到原回答协议。以下示意原稿仅有一条发现，保留其原引且没有新增项。替换 revision，按实际情况填写限制。
+
+```json
+{"revision":"R…","changes":[{"index":0,"drop":[],"add":[]}],"findings":[],"limitations":[]}
+```
+
+- changes 必须恰好处理每条原稿发现一次，空稿用空数组。index 用原稿 findings 下标。drop 用该条原始 refs 下标，包含重复或失效元素，均从零开始。不能用核验表下标、行号或 F 编号。删引须带非空 why。add 只给新增的原协议引用。decision、scenario、impact 可分别替换。其余内容逐条继承，旧错引也会保留。
+- `{"index":0,"withdraw":"说明反证或撤回原因"}` 撤回整条。原稿某行连 refs 数组都没有时，可撤回后另报。顶层 findings 仅列全新发现，按原格式给完整四个字段。limitations 重新列全，原任务需要的 goals 和 contrast 也要完整提供。
+- 禁止混用 requestId 与修订消息。只将输出的 `answer` 作为普通回答交付。原稿、回复各沿用输入上限，展开后的紧凑回答加一个换行也须在上限内。修订结构合法仍可能有引用错误、漏答和未决。命令成功不表示报告完整。失败不替换旧稿，不占用回答机会。
+- CLI 对 JSON 输入严格解码 UTF-8。普通回答、修订及复盘消息拒绝重复键和会被舍入成另一个有效整数的数值。合法 U+FFFD 可以使用。错误编码、答错编号或混入修订字段的普通答复不能绑定。已绑定后即使个别引用不合格，正式回答仍只能提交一次。
+
+### 怎么读对照
+
+两种方式都重跑原核验。draftErrors 属于初稿，errors 和 progress 属于候选稿。changes 各项中 index、output 是原始数组下标，新增或撤回的一侧为 null。delivered 是按现有过滤及去重规则预计保留的 F 编号，过滤或撤回为 null。invalidBefore、invalidAfter 针对原 refs 数组内的失败元素。retained、removed、added 按已核准的快照、侧别、路径、行号比较，每条内同位置只计一次。有效位置可以来自被过滤的发现，不能据此给它补票。limitations 单独比较两稿声明的限制文本。
+
+`rsi learn RUN --draft-file FILE --revise` 沿用证据链复盘，须给 draftIndex。`result.chain.draft.revision` 的 retained、removed、added 是独立标注在 `result.evidence` 中的下标，同一行可在不同环节分别标注。lost 和 gained 按环节列出，可同时出现。日志 focus 表示原稿缺少的环节。没有对应终稿发现时得失为 null。仅 confirmed 且确有标注位置消失、未检测到争议或损坏时，建议 trial 为 revise，建议中的 focus 是丢失位置所涉环节。否则沿用原有复盘建议。建议只供试验，既不恢复原引，也不自动改变默认。宿主仍需核实配对和等价证明。[操作步骤](OPERATIONS.md#对照草稿和终稿)
+
 ## 逆查位置
 
 - `preflight RUN --backtrack < draft.json` 在能核验草稿时返回 `backtrack`。`--format prompt` 把指导和表交给原审查者，较同参数的普通完整提示最多多 4,096 个 UTF-8 字节。该上限不适用于缩进排版的 JSON。完整提示可带 `--critique-file`，逆查不能配 `--control`、`--isolate` 或 `--format note`。
@@ -218,7 +245,7 @@ id='刚才的请求编号'
 
 - 每次输出提示都会生成独立编号，绑定基线、共同祖先、目标、模式、契约、Keeper 版本和材料摘要。回传只认已保存的请求。分支移动后仍按原提交核对，不把旧结论套到最新代码上。重跑新提交需重新 review。
 - 原来的 `review --response -` 已停用。无编号、错号、无法解析或超时的输入返回错误，不占用原请求。编号匹配的回答只接收一次，包括有局部错误的回答。重试已入库的回答请用 `replay`。编号可防串用，不能证明模型身份或防止人为替换编号。
-- `report` 查看已存结果，不调用模型。`replay` 从 Git 重建材料，核对摘要后发新编号。必须匹配原清单和摘要。0.15.0 可重建 0.14.0、0.13.0、0.12.0、0.11.0、0.9.1、0.9.0、0.8.0、0.7.0、0.6.0、0.5.0、0.4.1 及已知的两种 0.4.0 提示格式。缺少原材料或无法匹配时停止回放，完好的旧报告仍可读。`version` 是生成请求的版本，`materialVersion` 是原材料格式版本，早期记录缺省沿用 `version`。`checkedBy` 是核验回答的版本，旧回答未记录时留空。
+- `report` 查看已存结果，不调用模型。`replay` 从 Git 重建材料，核对摘要后发新编号。必须匹配原清单和摘要。0.16.0 可重建 0.15.0、0.14.0、0.13.0、0.12.0、0.11.0、0.9.1、0.9.0、0.8.0、0.7.0、0.6.0、0.5.0、0.4.1 及已知的两种 0.4.0 提示格式。缺少原材料或无法匹配时停止回放，完好的旧报告仍可读。`version` 是生成请求的版本，`materialVersion` 是原材料格式版本，早期记录缺省沿用 `version`。`checkedBy` 是核验回答的版本，旧回答未记录时留空。
 - 反馈类型包括确认 `confirmed`、误报 `false-positive`、合理例外 `exception` 和漏报 `missed`。前三种需要本次报告中的发现编号。反馈按时间追加，不修改原结论或自动更新规则。单条反馈校验失败时显示 `damaged`，保留其他反馈和原回答。损坏行不能作为冻结试验的反馈依据。
 
 ### 怎么看结果

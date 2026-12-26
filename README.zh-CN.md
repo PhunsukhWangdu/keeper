@@ -63,6 +63,8 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 用 `rsi diagnose RUN` 查看每个发现用了哪些初始材料，哪些证据靠补查取得。[如何读懂复盘结果](REFERENCE.md#p50--复盘引用)
 
+**复查时把原来的依据改丢了吗？** 补上取整规则，却删掉调用它的入口，仍然证明不了派车数量。交稿前可[对照两份普通回答](OPERATIONS.md#对照草稿和终稿)。Keeper 按原快照核对增删，审查者判断换掉的证据能否证明同一件事。[试验结果和边界](docs/p16.md)
+
 **哪一行决定了结果？** 7 人坐 6 座车，为什么只派了一辆？从返回值往回找，可能要查另一个文件里的取整规则。交稿前用 [`preflight RUN --backtrack < draft.json`](OPERATIONS.md#从结果往回查) 找线索，再逐行核实。[两组盲测](docs/p15.md)没能证明稳定改善，按需试用。
 
 **别人只看这一条的引文，能推出同样的结果吗？** [让独立复核者只看这条说法和引文](OPERATIONS.md#只让复核者看一条发现)，把疑问交还原审查者查证。每条会多一次复核，按需使用。[实测和限制](docs/p14.md)
@@ -89,7 +91,7 @@ node dist/cli.js review --repo "$project" --worktree --mode daily --format promp
 
 [跨项目盲测](docs/p6.md) · [上轮结果](docs/p5.md) · [在自己的项目上做对照](OPERATIONS.md#把定位交给-keeper)
 
-- **0.15.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
+- **0.16.0 可用于本地只读审查。** Python、JavaScript、TypeScript 默认支持一跳关联检索。动态调用、别名和截断部分仍需补查。零发现不代表验收通过，Keeper 不自动拦截提交。
 - **中途停止的试验也能留下教训。** [审查 Keeper 自己](SELF-REVIEW.md)时，我们发现一个已知会漏查的方案，换一批题后又能获批。0.4.1 在终验和批准前都会重查已测的严重案例。日常审查默认沿用原规则。曾用旧版选过方法，请先看[升级说明](OPERATIONS.md#从早期-p4-试验提交升级)。
 
 [命令参考与验证记录](REFERENCE.md) · [操作手册](OPERATIONS.md) · [架构设计](Keeper.md) · [独立验收提示词](ACCEPTANCE.md) · [反馈脱敏案例](https://github.com/PhunsukhWangdu/keeper/issues/new/choose)

@@ -85,6 +85,8 @@ Add `--goal "Retrying a saved job must not charge twice"` to a review. Even with
 
 [Cross-project results](docs/p6.md) · [Previous evaluation](docs/p5.md) · [Run your own comparison](OPERATIONS.md#把定位交给-keeper)
 
+**Did the second pass drop the proof?** A rewrite can add the rounding rule and lose the call that actually uses it. [Compare two ordinary replies](OPERATIONS.md#对照草稿和终稿) before filing either. Keeper checks both sets of citations against the same snapshot. The reviewer decides whether the new evidence still proves the claim. [Trial results and limits](docs/p16.md)
+
 **Which line decided the result?** Seven passengers need two six-seat buses. A return statement shows the count, but the rounding rule lives in another file. [Trace a draft back from its output](OPERATIONS.md#从结果往回查) with `preflight RUN --backtrack < draft.json`. Check each lead against the original code. [Two blind trials](docs/p15.md) found no reliable gain, so this stays opt-in.
 
 **Can someone follow the claim from its citations alone?** Give a fresh reader [one finding and its verified lines](OPERATIONS.md#只让复核者看一条发现). Return any objections to the original reviewer to check on the same snapshot. This optional step costs an extra review per claim. [Results and limits](docs/p14.md).
@@ -103,7 +105,7 @@ Try `--lesson lifecycle:interrupt:trace` to follow a second link and compare wha
 
 **Does the evidence reach the user?** A saved order can lose a choice, but that alone cannot prove the printer made an extra label. Try [`--lesson scope:chain`](OPERATIONS.md#把一条发现追到用户结果) to trace one input from the requirement through the deciding operation to the output. When a reviewer flags a missing link, investigate it on the same frozen snapshot. In [four new projects](docs/p12.md), sufficient evidence rose from zero to two issues. Neither had a complete report. The method stays opt-in.
 
-## Scope of 0.15.0
+## Scope of 0.16.0
 
 By default, Keeper follows symbols one hop in Python, JavaScript and TypeScript. Check dynamic calls, aliases and clipped context separately. A clean report cannot establish correctness. Keeper does not block commits.
 
