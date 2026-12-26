@@ -92,7 +92,7 @@ export function* observations(result:Run['result']) {
   if (result?.contrast) yield {label:'contrast',refs:result.contrast.refs,text:result.contrast.after}
 }
 
-function* groups(result:Run['result']) {
+export function* groups(result:Run['result']) {
   for (const f of result?.findings ?? []) yield {label:f.id,refs:f.refs}
   for (const d of result?.diagnostics ?? []) yield {label:'filtered['+d.index+']',refs:d.refs}
   yield* observations(result)

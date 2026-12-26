@@ -1,4 +1,5 @@
-import { citationUses, observations } from './diagnosis.js'
+import { readChain, missingLinks, roles, traceChain, type Role } from './chain.js'
+import { citationUses, groups, observations } from './diagnosis.js'
 import { lesson } from './checks.js'
 import { citations } from './citations.js'
 import { collect } from './evidence.js'
@@ -25,7 +26,22 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
 
   // An independently confirmed miss can point at the original observation.
   // Keep the host's assessment separate from what that reviewer actually cited.
-  const locations = () => {
+  type Reference = ReturnType<typeof original.resolve> & {role?:Role}
+  const locations = ():Reference[] => {
+    if (comparison==='chain') {
+      if (entry.kind!=='missed' || observedIn!==undefined)
+        throw new Error('Provide a reproduced miss and independent evidence for each link')
+      const chain=readChain(refs,ref=>{
+        if (!ref || typeof ref!=='object' || Array.isArray(ref)) throw new Error('Expected a citation')
+        return original.resolve(ref as Record<string,unknown>,'quote',false)
+      })
+      // A historical miss may have had no designated contract. The judge
+      // can now identify one, but cannot retroactively insert it in the packet.
+      const source=contract?.path ?? chain.requirement.find(r=>r.side==='before')?.path
+      const missing=missingLinks(chain,r=>r,source)
+      if (missing.length) throw new Error('Missing independent evidence: '+missing.join(', '))
+      return roles.flatMap(role=>chain[role].map(row=>({...row,role})))
+    }
     if (observedIn!==undefined) {
       if (entry.kind!=='missed' || refs!==undefined)
         throw new Error('Use a missed report and either observedIn or independent refs')
@@ -71,7 +87,11 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const direct = measure({...scopeInput,lesson:name})
   const extended = direct.every(Boolean) ? direct : measure({...scopeInput,lesson:name+':trace'})
   const trace = extended.some((shown,i)=>shown && !direct[i]) && direct.every((shown,i)=>!shown || extended[i])
-  const result = {...receipt,lesson:trace ? name+':trace' : name,
+  const chain=comparison==='chain' ? {
+    originalContract:contract?.path ?? null,
+    ...traceChain(labels,[...groups(run.result)].map(g=>g.label)),
+  } : undefined
+  const result = {...receipt,chain,lesson:trace ? name+':trace' : name,
     evidence:labels.map(({visible,...location},i)=>({...location,original:visible,
       direct:direct[i],candidate:trace ? extended[i] : direct[i]}))}
   return {changes:evidence.changes,result}

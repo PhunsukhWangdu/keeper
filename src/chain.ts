@@ -31,3 +31,23 @@ export function missingLinks<T>(chain:Chain<T>,position:(item:T)=>Position,contr
       : side==='after' && path!==contract
   }))
 }
+
+// Compare exact positions with each original statement in isolation.
+// A different citation might be equally sound. This is not a verdict.
+export function traceChain(rows:{role?:Role;visible:boolean;usedIn:string[]}[],groups:string[]) {
+  type Counts=Record<Role,number>
+  const counts=():Counts=>({requirement:0,trigger:0,decision:0,result:0})
+  const expected=counts(), visible=counts()
+  const use=new Map(groups.map(label=>[label,counts()]))
+  for (const {role,visible:shown,usedIn} of rows) {
+    if (!role) throw new Error('Missing evidence role')
+    expected[role]++
+    if (shown) visible[role]++
+    for (const label of usedIn) use.get(label)![role]++
+  }
+  function coverage(found:Counts) {
+    return Object.fromEntries(roles.map(role=>[role,
+      !found[role] ? 'none' : found[role]===expected[role] ? 'all' : 'some']))
+  }
+  return {shown:coverage(visible),cited:Object.fromEntries([...use].map(([label,n])=>[label,coverage(n)]))}
+}
