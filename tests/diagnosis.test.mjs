@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -21,9 +22,9 @@ function review(t, mode, ...opts) {
   git('-C',repo,'commit','-qm','base')
   const changed = 'total = fee(count + 1)'
   writeFileSync(join(repo,'bill.py'), changed)
-  function cli(args, input, status=0) {
+  function cli(args, input, status=0, timeout) {
     const reply = spawnSync(process.execPath, ['dist/cli.js',...args,'--repo',repo],
-      { env, encoding:'utf8', input:JSON.stringify(input) })
+      { env, encoding:'utf8', input:Buffer.isBuffer(input) ? input : JSON.stringify(input), timeout })
     assert.equal(reply.status, status, reply.stderr)
     return reply.stdout
   }
@@ -202,10 +203,13 @@ test('a host draft and a confirmed delivery can be compared without pooling evid
   const [rule,call]=finding.refs
   const charge={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
   // A draft within the input bound can exceed it if embedded in another JSON string.
-  const raw=JSON.stringify({requestId:id,limitations:['a=""'.repeat(110000)],findings:[
+  const raw=JSON.stringify({requestId:id,limitations:['\uFFFD'+'a=""'.repeat(110000)],findings:[
     {...finding,decision:'private draft only',refs:[rule,call,{...charge,line:3}]},
     {...finding,refs:[charge]},
   ]})
+  const invalid=Buffer.from(raw)
+  invalid[invalid.indexOf('\uFFFD')]=0xff
+  cli(['preflight',id],invalid,1)
   cli(['preflight',id],JSON.parse(raw))
   cli(['answer',id],{requestId:id,limitations:[],findings:[{...finding,refs:[rule,call,charge]}]})
   cli(['feedback',id,'confirmed','--finding','F1','--note','fee reproduced locally'])
@@ -215,7 +219,12 @@ test('a host draft and a confirmed delivery can be compared without pooling evid
     basis:'charged on first delivery',exception:'second delivery'}
   const learn=['rsi','learn',id,'--draft-file',draftFile]
   cli(['rsi','learn',id],{...data,draft:draftFile},1)
-  for (const draft of [raw.replace(id,'elsewhere'),'not JSON',raw+' '.repeat(410000)]) {
+  if (process.platform!=='win32') {
+    execFileSync('mkfifo',[draftFile])
+    cli(learn,data,1,5000)
+    rmSync(draftFile)
+  }
+  for (const draft of [invalid,raw.replace(id,'elsewhere'),'not JSON',raw+' '.repeat(410000)]) {
     writeFileSync(draftFile,draft)
     cli(learn,data,1)
   }
@@ -226,6 +235,7 @@ test('a host draft and a confirmed delivery can be compared without pooling evid
   const {events}=JSON.parse(log)
   assert.equal(events.length,1)
   const {chain}=events[0].result
+  assert.equal(chain.draft.sha256,createHash('sha256').update(raw).digest('hex'))
   assert.equal(chain.draft.cited['draft[0]'].decision,'none')
   assert.equal(chain.draft.cited['draft[1]'].decision,'all')
   assert.equal(chain.draft.cited['draft[1]'].trigger,'none')

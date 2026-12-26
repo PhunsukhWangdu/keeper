@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import type { Readable } from 'node:stream'
-import { createReadStream, realpathSync } from 'node:fs'
+import { constants, realpathSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { lessonSyntax } from './checks.js'
 import { assessment, verification, openClaim } from './assessment.js'
@@ -41,17 +42,32 @@ const usage = `keeper <command> [--repo DIR]
   feedback RUN confirmed|false-positive|exception --finding F1 [--note TEXT]
   runs`
 
-async function response(input:Readable=process.stdin) {
+async function response(input:Readable=process.stdin, exact=false) {
+  // A draft must round-trip byte for byte, including any leading BOM.
+  const decoder = new TextDecoder('utf-8', { fatal:exact, ignoreBOM:true })
   const timer = setTimeout(() => input.destroy(new Error('response timed out')), 120_000)
   try {
     let text = ''
-    for await (const chunk of input.setEncoding('utf8')) {
+    function append(chunk:string) {
       text += chunk
       if (text.length > 1024 * 1024) throw new Error('response too large')
     }
+    for await (const chunk of input) append(decoder.decode(chunk,{stream:true}))
+    append(decoder.decode())
     return text
   } finally {
     clearTimeout(timer)
+  }
+}
+
+async function draftFile(path:string) {
+  // Validate and read the same handle. Opening a FIFO must not wait for a writer.
+  const file=await open(path,constants.O_RDONLY | constants.O_NONBLOCK)
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('Expected a regular draft file')
+    return await response(file.createReadStream({autoClose:false}),true)
+  } finally {
+    await file.close()
   }
 }
 
@@ -130,7 +146,7 @@ async function main() {
         // Read each original input under its own bound. Only a host option
         // can name a file, never a field in the submitted incident.
         if (data?.draft!==undefined) throw new Error('Pass the original draft with --draft-file')
-        if (values['draft-file']!==undefined) data.draft=await response(createReadStream(values['draft-file']))
+        if (values['draft-file']!==undefined) data.draft=await draftFile(values['draft-file'])
       }
       const output = id === 'diagnose' ? diagnose(store,kind) : experiment(store,repo,id,kind,data,!!values.approve)
       return console.log(JSON.stringify(output,null,2))
@@ -142,7 +158,7 @@ async function main() {
     if (command === 'init') return console.log(JSON.stringify(store.index.scan(repository(repo),head), null, 2))
     if (command === 'runs') return console.log(JSON.stringify(store.list(), null, 2))
     if (command==='preflight') {
-      const draft=await response()
+      const draft=await response(process.stdin,true)
       const {request,result}=store.load(id)
       if (result) throw new Error('Already answered. Replay to start a fresh run.')
       return console.log(preflight(repo,request,store.snapshot(request),draft,format,values.control))
