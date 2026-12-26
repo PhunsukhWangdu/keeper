@@ -278,3 +278,47 @@ test('a missed issue observed outside findings has the same attribution before a
   assert.equal(chain.cited.contrast.requirement,'all')
   assert.deepEqual(chain.draft.cited,chain.cited)
 })
+
+test('a critique can be compared with independent evidence even if the final claim moved or went missing', t=>{
+  const {cli,id,finding,draftFile}=review(t,'daily')
+  const [rule,call]=finding.refs
+  const charge={side:'after',path:'rule.py',line:2,quote:'return max(0, n - 1)'}
+  const other={...finding,decision:'other claim',refs:[charge]}
+  const draft={requestId:id,limitations:[],findings:[other,finding]}
+  const question=JSON.parse(cli(['preflight',id,'--isolate','1'],draft))
+  const reply={state:'gap',role:'decision',reason:'private question',alternative:'fee waived',seek:'actual calculation'}
+  const replies=[{index:1,ticket:question.ticket,reply}]
+  const file=draftFile+'.reviews'
+  writeFileSync(file,JSON.stringify(replies))
+  writeFileSync(draftFile,JSON.stringify(draft))
+  const learn=['rsi','learn',id,'--draft-file',draftFile,'--critique-file',file]
+  const data={feedback:1,draftIndex:1,check:'scope',comparison:'chain',
+    refs:{requirement:[rule],trigger:[call],decision:[charge],result:[call]},
+    basis:'fee for a first order',exception:'later order'}
+  cli(['answer',id],{requestId:id,limitations:[],findings:[{...finding,refs:[rule,charge]},other]})
+  cli(['feedback',id,'confirmed','--finding','F1','--note','fee reproduced'])
+  cli(['feedback',id,'missed','--note','other outcome not reported'])
+  const before=cli(['report',id])
+  for (const draftIndex of [0,undefined,'1']) cli(learn,{...data,draftIndex},1)
+  cli(learn.slice(0,-2),data,1)
+  writeFileSync(draftFile,JSON.stringify(draft)+'\n')
+  cli(learn,data,1)
+  writeFileSync(draftFile,JSON.stringify(draft))
+  assert.deepEqual(JSON.parse(cli(learn,data)),{lesson:'scope:chain',trial:'isolate',focus:['decision']})
+  cli(learn,{...data,feedback:2})
+  const log=cli(['rsi','log'])
+  assert.doesNotMatch(log,/private question/)
+  const {events}=JSON.parse(log)
+  assert.equal(events.length,2)
+  const [confirmed,missed]=events.map(e=>e.result.chain.draft.critique)
+  assert.equal(confirmed.index,1)
+  assert.equal(confirmed.state,'gap')
+  assert.equal(confirmed.role,'decision')
+  assert.equal(confirmed.delivered,'F1')
+  assert.deepEqual(confirmed.gained,['decision'])
+  assert.deepEqual(confirmed.lost,['trigger','result'])
+  assert.equal(missed.delivered,null)
+  assert.equal(missed.gained,null)
+  assert.equal(missed.lost,null)
+  assert.equal(cli(['report',id]),before)
+})

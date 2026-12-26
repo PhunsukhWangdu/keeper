@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readChain, missingLinks, roles, traceChain, type Role } from './chain.js'
+import { isolation } from './critique.js'
 import { citationUses, groups, observations } from './diagnosis.js'
 import { lesson } from './checks.js'
 import { citations, locationKey } from './citations.js'
@@ -21,7 +22,10 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   const {request} = run
   const context = restore(repo,request,local)
   const {evidence,read} = context
-  const draft=data.draft
+  const {draft,critiques,draftIndex}=data
+  if ((critiques!==undefined || draftIndex!==undefined) &&
+      (typeof critiques!=='string' || draft===undefined || !Number.isSafeInteger(draftIndex)))
+    throw new Error('Compare a specific draftIndex with the draft and critique files')
   if (draft!==undefined && (typeof draft!=='string' || comparison!=='chain'))
     throw new Error('Use original draft text with an evidence chain')
   const {scopeInput,range,contract} = evidence
@@ -97,14 +101,36 @@ export function derive(repo:string, run:Run & {feedback:FeedbackRow[]}, local:Lo
   // The host keeps the raw draft and establishes when it was produced.
   // Recheck, never accept the host's cached diagnosis or align rows by order.
   function compareDraft(raw:string) {
-    const {claims,result}=inspect(context,request.mode,bind(request,raw))
+    const answer=bind(request,raw)
+    const {claims,result}=inspect(context,request.mode,answer)
+    const reader=isolation(request,raw,answer,claims)
     const rows=[
       ...claims.map(({index,refs})=>({label:'draft['+index+']',refs})),
       ...observations(result),
     ]
     const draftUses=citationUses(rows)
-    const {cited}=traceChain(labels.map(ref=>({...ref,usedIn:draftUses(ref)})),rows)
-    return {source:'host',sha256:createHash('sha256').update(raw).digest('hex'),cited,
+    const draftLabels=labels.map(ref=>({...ref,usedIn:draftUses(ref)}))
+    const {cited}=traceChain(draftLabels,rows)
+    // The adjudicator picks the draft statement. Only finding-specific
+    // feedback supplies a counterpart. A missed issue has no final row.
+    function compareOpinion(input:string) {
+      const review=reader.read(input).find(row=>row.index===draftIndex)
+      if (!review) throw new Error('Missing critique for the selected draftIndex')
+      const {index,reply}=review
+      const delivered=receipt.entry.finding ?? null
+      const changes=labels.map((row,i)=>({
+        role:row.role,initial:draftLabels[i].usedIn.includes('draft['+index+']'),
+        final:delivered!==null && row.usedIn.includes(delivered),
+      }))
+      const changed=(initial:boolean)=>delivered===null ? null :
+        roles.filter(role=>changes.some(r=>r.role===role && r.initial===initial && r.final!==initial))
+      return {index,delivered,sha256:createHash('sha256').update(input).digest('hex'),
+        state:reply.state,role:reply.state==='gap' ? reply.role : undefined,
+        focus:roles.filter(role=>changes.some(r=>r.role===role && !r.initial)),
+        gained:changed(false),lost:changed(true)}
+    }
+    return {source:'host',sha256:reader.sha256,cited,
+      critique:typeof critiques==='string' ? compareOpinion(critiques) : undefined,
       errors:result.errors.length,
       invalid:claims.flatMap(({index,invalid})=>invalid.map(issue=>({finding:index,...issue})))}
   }

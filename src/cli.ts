@@ -24,7 +24,7 @@ const usage = `keeper <command> [--repo DIR]
   probe RUN --allow-run --image sha256:... --entry FILE [--include FILE]
   observations RUN
   rsi diagnose RUN | rsi coverage RUN | rsi log
-  rsi learn RUN [--draft-file FILE] < incident.json
+  rsi learn RUN [--draft-file FILE [--critique-file FILE]] < incident.json
   rsi freeze|models|methods < judge.json
   rsi trial|shadow|judge|select|rollback ROUND [--approve] < input.json
   sample
@@ -61,11 +61,11 @@ async function response(input:Readable=process.stdin, exact=false) {
   }
 }
 
-async function draftFile(path:string) {
+async function readOriginal(path:string) {
   // Validate and read the same handle. Opening a FIFO must not wait for a writer.
   const file=await open(path,constants.O_RDONLY | constants.O_NONBLOCK)
   try {
-    if (!(await file.stat()).isFile()) throw new Error('Expected a regular draft file')
+    if (!(await file.stat()).isFile()) throw new Error('Expected a regular input file')
     return await response(file.createReadStream({autoClose:false}),true)
   } finally {
     await file.close()
@@ -93,7 +93,7 @@ async function main() {
   const { base, head, contract, mode = 'eval', format = 'json', model, finding, note = '' } = values
   const repo = realpathSync.native(values.repo)
   const options = new Map([
-    ['rsi', id==='select' ? ['approve'] : id==='learn' ? ['draft-file'] : []],
+    ['rsi', id==='select' ? ['approve'] : id==='learn' ? ['draft-file','critique-file'] : []],
     ['probe',['allow-run','image','entry','include']], ['observations',[]],
     ['plan',['intent']], ['audit',['focus','base','head']], ['sample',[]], ['prefer',['note']],
     ['init', ['head']], ['show',['path','side','format']],
@@ -152,7 +152,9 @@ async function main() {
         // Read each original input under its own bound. Only a host option
         // can name a file, never a field in the submitted incident.
         if (data?.draft!==undefined) throw new Error('Pass the original draft with --draft-file')
-        if (values['draft-file']!==undefined) data.draft=await draftFile(values['draft-file'])
+        if (data?.critiques!==undefined) throw new Error('Pass the original critiques with --critique-file')
+        if (values['draft-file']!==undefined) data.draft=await readOriginal(values['draft-file'])
+        if (values['critique-file']!==undefined) data.critiques=await readOriginal(values['critique-file'])
       }
       const output = id === 'diagnose' ? diagnose(store,kind) : experiment(store,repo,id,kind,data,!!values.approve)
       return console.log(JSON.stringify(output,null,2))
@@ -170,7 +172,7 @@ async function main() {
       return console.log(preflight(repo,request,store.snapshot(request),draft,format,{
         control:values.control,
         isolate:values.isolate===undefined ? undefined : Number(values.isolate),
-        critiques:values['critique-file']===undefined ? undefined : await draftFile(values['critique-file']),
+        critiques:values['critique-file']===undefined ? undefined : await readOriginal(values['critique-file']),
       }))
     }
     const run = store.load(id)
